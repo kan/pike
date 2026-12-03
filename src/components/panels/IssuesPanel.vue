@@ -179,7 +179,7 @@ function openReadOnly(issue: IssueSummary) {
  * `composables/useTerminalInject.ts` の `injectIssuePrompt` が正本**（issue タブの同じボタンと共有する）。
  */
 function askAgent(issue: IssueSummary) {
-  injectIssuePrompt(issuesStore.kind, issue.number, issue.title)
+  void injectIssuePrompt(issuesStore.kind, issue.number, issue.title)
 }
 
 /**

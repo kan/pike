@@ -11,7 +11,7 @@
  */
 import { Bot, Copy, Loader, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
-import { injectToTerminal, resolveTargetTerminal } from '../../composables/useTerminalInject'
+import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
 import { classifyGitError } from '../../lib/gitErrors'
 import { useGitStore } from '../../stores/git'
@@ -42,16 +42,15 @@ const asking = ref(false)
 async function askAgent() {
   const message = gitStore.error
   if (!message || asking.value) return
-  // 送り先が無いなら、fetch を待たせずにその場で知らせる（`injectToTerminal` と同じ文面）。
-  if (!resolveTargetTerminal()) {
-    useStatusMessageStore().show({ text: t('terminal.injectNoTarget'), variant: 'warn' })
-    return
-  }
   asking.value = true
   try {
-    const fetched = await gitStore.fetchForAgent()
-    const note = t(fetched ? 'git.errorFixFetched' : 'git.errorFixFetchFailed')
-    injectToTerminal(`${t('git.errorFixPrompt', { message })}\n\n${note}`)
+    // 依頼文は送り先が決まってから作る（`injectToAgent` が関数を受ける）。エージェントを
+    // 起動するかを聞く前に fetch を待たせないため。
+    await injectToAgent(async () => {
+      const fetched = await gitStore.fetchForAgent()
+      const note = t(fetched ? 'git.errorFixFetched' : 'git.errorFixFetchFailed')
+      return `${t('git.errorFixPrompt', { message })}\n\n${note}`
+    })
   } finally {
     asking.value = false
   }

@@ -330,7 +330,13 @@ export default {
   'terminal.wslElevationNotice': '管理者権限は WSL 内では効きません（root には sudo を使用）',
   'terminal.agentLaunch': 'コーディングエージェントを起動',
   'terminal.promptInject': '保存したプロンプトを挿入',
-  'terminal.injectNoTarget': '送信先のターミナルがありません',
+  'terminal.injectNoAgent': '起動できるコーディングエージェントが見つかりません',
+  'terminal.injectLaunchConfirm':
+    'エージェントが動いているターミナルがありません。{agent} を起動して、依頼を送りますか？',
+  'terminal.injectCopiedForLaunch':
+    'エージェントの起動を確かめられないため、依頼をクリップボードにコピーしました。起動したら貼り付けてください',
+  'terminal.injectAgentGone': '起動したエージェントが終了したため、依頼をクリップボードにコピーしました',
+  'terminal.injectCopyFailed': '依頼をエージェントへ送れず、クリップボードにもコピーできませんでした',
   'terminal.otherAgents': '他のエージェント',
   'terminal.recentSessions': '最近のセッション',
   'terminal.noSessions': '再開できるセッションがありません',

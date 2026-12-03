@@ -42,8 +42,11 @@ interface AgentStateReport {
  * 起動してから、mod の報告が無いと見なすまでの時間。**報告はセッションの開始と同時に来る**
  * （`SessionStart`）ので、足りないのは claude の起動と、その前に出る確認（フォルダを
  * 信頼するか、など）に答える時間だけ。
+ *
+ * **起動してから依頼を流し込むまでの待ちの上限にも使う**（#673。`useTerminalInject` の
+ * `injectToAgent`）。待っているものが同じ報告なので、分けると片方だけ直すことになる。
  */
-const REPORT_GRACE_MS = 60_000
+export const REPORT_GRACE_MS = 60_000
 
 /**
  * mod の classic の `SessionStart` から報告が 1 度でも届いたターミナル（pty id）。
