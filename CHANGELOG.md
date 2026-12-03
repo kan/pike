@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- **Claude のプランが `claude_max_20x` のような内部の名前で表示されていたのを直した**：ステータスバーのドロップダウンとエージェント状態タブのプラン欄です。2026 年 10 月の改名で Max 20x は Ultra に、Max 5x は Max になりましたが、Claude Code が記録する識別子は旧名のままでした。今は Claude Code が表示名を記録していればそれを出し、無ければ識別子を今の名前（Ultra / Max / Pro）に読み替えます。読み替え方の分からない値は、これまでどおりそのまま出します (#683)
+
 ### Changes
 
 - 依存ライブラリを更新した（tauri、vue、marked、dompurify、vite ほか）

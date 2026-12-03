@@ -82,6 +82,10 @@ struct OauthAccount {
     seat_tier: Option<String>,
     organization_rate_limit_tier: Option<String>,
     organization_type: Option<String>,
+    /// Claude が付けたプランの表示名（`Ultra` など）。Claude Code がプロフィール API の
+    /// `organization.plan_display_name` から書き写す。古い Claude Code と、サーバーが
+    /// まだ返さないアカウントでは無い。
+    plan_display_name: Option<String>,
 }
 
 impl From<OauthAccount> for ClaudeAccount {
@@ -96,24 +100,62 @@ impl From<OauthAccount> for ClaudeAccount {
     }
 }
 
-/// 表示するプラン名。
+/// 表示するプラン名（#683）。
+///
+/// **表示名（`planDisplayName`）があればそれを使う**。Claude Code 自身の `/status` も
+/// これを出す。無ければ内部の識別子から組み立てる。
 ///
 /// **`seatTier` は個人のサブスクリプションでは `null`**（実機で確認）。Team /
 /// Enterprise の席にしか入らないので、無ければ枠の等級（`organizationRateLimitTier`、
 /// 例 `default_claude_max_20x`）、それも無ければ種別（`organizationType`、
 /// 例 `claude_max`）に落とす。`default_` の接頭辞は情報を持たないので外す。
 ///
-/// 値そのものは加工しない。将来増える等級を勝手に読み替えて誤った名前を出すより、
-/// Claude が付けた名前をそのまま見せるほうが安全。
+/// **識別子は改名に追従しない**（2026-10-30 に Max 20x が Ultra、Max 5x が Max に
+/// なったあとも `claude_max_20x` / `claude_max_5x` のまま。2.1.335 の実機で確認）。
+/// そこで `KNOWN_PLANS` に載せた値だけを今の名前に読み替え、載っていない値は
+/// 加工せずに出す。将来増える等級を推測で読み替えて誤った名前を出すより、
+/// Claude が付けた識別子をそのまま見せるほうが安全。
+///
+/// **読み替えは 3 つのフィールドを優先順に全部見てから決める。** 先頭の値だけを
+/// 表に当てると、上のフィールドの知らない値（Pro の等級など）が、下のフィールドの
+/// 読み替えられる値（`claude_pro`）を隠す。どれも表に無ければ、先頭の値をそのまま出す。
+/// 空の値は無いものとして飛ばす（空で止まると、下のフィールドがあってもプランが消える）。
 fn plan_label(a: &OauthAccount) -> Option<String> {
-    let raw = a
-        .seat_tier
-        .as_deref()
-        .or(a.organization_rate_limit_tier.as_deref())
-        .or(a.organization_type.as_deref())?;
-    let trimmed = raw.strip_prefix("default_").unwrap_or(raw);
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    if let Some(name) = a.plan_display_name.as_deref().map(str::trim)
+        && !name.is_empty()
+    {
+        return Some(name.to_owned());
+    }
+    let ids: Vec<&str> = [
+        &a.seat_tier,
+        &a.organization_rate_limit_tier,
+        &a.organization_type,
+    ]
+    .into_iter()
+    .filter_map(|field| {
+        let raw = field.as_deref()?.trim();
+        let id = raw.strip_prefix("default_").unwrap_or(raw);
+        (!id.is_empty()).then_some(id)
+    })
+    .collect();
+    let known = ids.iter().find_map(|id| {
+        KNOWN_PLANS
+            .iter()
+            .find_map(|&(known_id, name)| (known_id == *id).then_some(name))
+    });
+    known.or(ids.first().copied()).map(str::to_owned)
 }
+
+/// 内部の識別子（`default_` を外したもの）と、今の表示名の対応。
+///
+/// **1 つの名前に決まる値だけを載せる。** `organizationType` の `claude_max` は Max と
+/// Ultra の両方に付くので載せない（載せると Ultra の人に「Max」と出る）。Team /
+/// Enterprise の `seatTier` は実際の値を確かめていないので載せない。
+const KNOWN_PLANS: &[(&str, &str)] = &[
+    ("claude_max_20x", "Ultra"),
+    ("claude_max_5x", "Max"),
+    ("claude_pro", "Pro"),
+];
 
 /// シェルが持っている `CLAUDE_CONFIG_DIR`。
 ///
@@ -408,22 +450,81 @@ mod tests {
             .oauth_account
             .unwrap()
             .into();
-        assert_eq!(account.plan.as_deref(), Some("claude_max_20x"));
+        assert_eq!(account.plan.as_deref(), Some("Ultra"));
     }
 
-    /// 等級も無ければ種別まで落ちる。
-    #[test]
-    fn plan_falls_back_to_organization_type() {
-        let json = serde_json::json!({
-            "oauthAccount": { "organizationType": "claude_pro" },
-        })
-        .to_string();
+    fn plan_of(oauth_account: serde_json::Value) -> Option<String> {
+        let json = serde_json::json!({ "oauthAccount": oauth_account }).to_string();
         let account: ClaudeAccount = serde_json::from_str::<ClaudeJson>(&json)
             .unwrap()
             .oauth_account
             .unwrap()
             .into();
-        assert_eq!(account.plan.as_deref(), Some("claude_pro"));
+        account.plan
+    }
+
+    /// 等級も無ければ種別まで落ちる。
+    #[test]
+    fn plan_falls_back_to_organization_type() {
+        let plan = plan_of(serde_json::json!({ "organizationType": "claude_pro" }));
+        assert_eq!(plan.as_deref(), Some("Pro"));
+    }
+
+    /// 改名前の識別子は今の名前に読み替える（#683）。識別子は改名後も旧名のまま。
+    #[test]
+    fn plan_renames_the_known_tiers() {
+        let plan = plan_of(serde_json::json!({
+            "organizationType": "claude_max",
+            "organizationRateLimitTier": "default_claude_max_5x",
+        }));
+        assert_eq!(plan.as_deref(), Some("Max"));
+    }
+
+    /// 対応表に無い値と、Max と Ultra の区別が付かない種別は加工しない。
+    #[test]
+    fn plan_keeps_unknown_values_as_they_are() {
+        let unknown = plan_of(serde_json::json!({
+            "organizationRateLimitTier": "default_claude_max_50x",
+        }));
+        assert_eq!(unknown.as_deref(), Some("claude_max_50x"));
+        let ambiguous = plan_of(serde_json::json!({ "organizationType": "claude_max" }));
+        assert_eq!(ambiguous.as_deref(), Some("claude_max"));
+    }
+
+    /// 上のフィールドの知らない値が、下のフィールドの読み替えられる値を隠さない。
+    #[test]
+    fn plan_looks_past_an_unknown_tier() {
+        let plan = plan_of(serde_json::json!({
+            "organizationRateLimitTier": "default_claude_ai",
+            "organizationType": "claude_pro",
+        }));
+        assert_eq!(plan.as_deref(), Some("Pro"));
+    }
+
+    /// 空の値は無いものとして、下のフィールドへ進む。
+    #[test]
+    fn plan_skips_empty_values() {
+        let plan = plan_of(serde_json::json!({
+            "seatTier": "",
+            "organizationRateLimitTier": "default_",
+            "organizationType": "claude_team",
+        }));
+        assert_eq!(plan.as_deref(), Some("claude_team"));
+    }
+
+    /// Claude が付けた表示名があれば、識別子より先に使う。空白だけの値は無いものとみなす。
+    #[test]
+    fn plan_prefers_the_display_name() {
+        let named = plan_of(serde_json::json!({
+            "organizationRateLimitTier": "default_claude_max_20x",
+            "planDisplayName": "Ultra",
+        }));
+        assert_eq!(named.as_deref(), Some("Ultra"));
+        let blank = plan_of(serde_json::json!({
+            "organizationRateLimitTier": "default_claude_max_5x",
+            "planDisplayName": "  ",
+        }));
+        assert_eq!(blank.as_deref(), Some("Max"));
     }
 
     /// ログイン前は `oauthAccount` ごと無い。

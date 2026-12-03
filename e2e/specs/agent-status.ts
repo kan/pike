@@ -26,7 +26,7 @@ const FULL = { width: 1600, height: 1300 }
 const CLAUDE = {
   id: 'claude',
   active: true,
-  account: { email: 'dev@example.com', plan: 'claude_max_20x', organization: 'Example Inc' },
+  account: { email: 'dev@example.com', plan: 'Ultra', organization: 'Example Inc' },
   meters: [
     { kind: 'session' as const, label: 'session', usedPercent: 34, resetsAt: 'Aug 13, 2:50am (Asia/Tokyo)' },
     { kind: 'weekAll' as const, label: 'week (all models)', usedPercent: 61, resetsAt: 'Aug 16, 6pm (Asia/Tokyo)' },
