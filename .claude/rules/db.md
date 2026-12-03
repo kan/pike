@@ -87,6 +87,13 @@ DB の一覧・テーブルの一覧・スキーマ・レコードの 4 種類�
   書けない列は主キー・バイナリ（`blob` / `binary` / `bytea`）・MySQL の `bit` と空間データ・生成列（`extra` の `GENERATED`。
   PostgreSQL は `schema_sql` が `attgenerated` から `GENERATED` と書く）・PostgreSQL の `GENERATED ALWAYS AS IDENTITY`
   （`identity always`）。`attgenerated` は PostgreSQL 12 からの列なので、`to_jsonb(a) ->> 'attgenerated'` で引く（11 以前でも落ちない）。
+  **型は括弧の前の名前だけで見る**（MySQL の `COLUMN_TYPE` は `enum('point','binary')` のように選択肢を持つ）。**生成列は
+  `extra` の語 `GENERATED` で見る**（MySQL は式の既定値の普通の列にも `DEFAULT_GENERATED` を書く）
+- **主キーにバイナリ・`bit`・空間データの列があるテーブルは編集させない**（`edit_info` が None）。キーは表示した文字列で `WHERE` に
+  戻すので、元のバイトに戻らないと別の行に当たりうる（`0xFF` と `0xEFBFBD` はどちらも `�` に見える）
+- **MySQL はトランザクションを持たないエンジン（MyISAM など）のテーブルを断る**（`db_update` が `mysql_transactional_sql` で
+  見る。`db-edit-nontransactional`）。途中で落ちてもそれまでの行が戻らず、「全部か、何もしないか」が成り立たない。確かめるのは
+  保存のとき（確認ダイアログの前の `apply` が偽の呼び出し）だけで、レコードを読むたびには問い合わせない
   **表示で切った値（`CELL_MAX_CHARS` を超えて見えるもの）のセルと、主キーの値が切れている行も書かせない**（`canEditDbCell`。
   切った値は元に戻せない）
 - **行がちょうど 1 つに当たることを、`UPDATE` の前の文で確かめる**（`row_check_statement`）。読んだあとで行が消えていると
@@ -103,7 +110,9 @@ DB の一覧・テーブルの一覧・スキーマ・レコードの 4 種類�
 - **未保存の変更はフロントだけが持つ**（`DbTab.vue` の `pending`。鍵は `csvCellKey`）。表は `overlayDbEdits` で重ねて印を付ける。
   テーブル・表示・DB・接続先の切り替えと「更新」の前に捨ててよいかを聞く（`confirmDiscard`）。DB と接続先の切り替えは
   取りやめになりうるので、聞くだけにして、捨てるのは切り替わったとき（`resetEdits`）。**タブを閉じるときは聞かない**
-  （DB タブはタブの未保存の仕組みに乗っていない）。入力欄を開いたあとで結果が差し替わったら、その確定は捨てる
+  （DB タブはタブの未保存の仕組みに乗っていない）。入力欄を開いたあとで結果が差し替わったら、その確定は捨てる。
+  読み込み中は編集させない（前の結果が見えたままだが、届くと `resetEdits` が変更を捨てる）
+- NULL のセルを開いて打鍵したら、空に戻して確定しても空文字にする（`useCsvTable` の `typed`）。触らずに閉じたら何もしない
 - 保存したら読み直す（DB が丸めた値やトリガーの書き換えを見せる）
 - 実機で確かめたのは SQL だけ（MySQL 8.4 は行の確かめの文、PostgreSQL 17 はスキーマの問い合わせと `update_script` の形の
   スクリプトを psql の標準入力から流したもの）。Pike の画面からの保存は確かめていない

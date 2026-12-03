@@ -243,6 +243,18 @@ pub fn tables_sql(engine: Engine) -> String {
     }
 }
 
+/// MySQL のテーブルのストレージエンジンがトランザクションを持つか（1 行 1 列の `YES` / `NO`。
+/// ビューは行が無い）。MyISAM などは `START TRANSACTION` の中でも書いた行が戻らないので、
+/// セルの書き換え（`update_script`）の「全部か、何もしないか」が成り立たない。
+pub fn mysql_transactional_sql(table: &str) -> String {
+    let lit = string_literal(Engine::Mysql, table);
+    format!(
+        "SELECT e.TRANSACTIONS AS tx FROM information_schema.TABLES t \
+         JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
+         WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = {lit}"
+    )
+}
+
 /// 列の定義（列名・型・NULL 可否・既定値・キー・補足）。
 pub fn schema_sql(engine: Engine, table: &str) -> String {
     let lit = string_literal(engine, table);

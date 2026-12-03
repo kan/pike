@@ -1991,7 +1991,25 @@ function onGlobalKeyDown(e: KeyboardEvent) {
  * が持つ**。ここで `preventDefault` すると、あちらは表の選択を優先して何もしない。
  */
 function onPreviewKeydown(e: KeyboardEvent) {
-  if (isCsv.value) csvTable.handleKeydown(e, copyCsvSelection)
+  if (!isCsv.value) return
+  // セルの編集（#672）は本文を書き換えるので、表にフォーカスがあっても保存と undo / redo を本文へ回す
+  // （CodeMirror のキーマップは本文にフォーカスがあるときしか効かない）。セルの入力欄は `body` に
+  // 置いてあり、ここへは届かない。
+  if (editorView && !isReadOnlyTab.value) {
+    const run = matchChord(e, 'Mod+S')
+      ? () => void save()
+      : matchChord(e, 'Mod+Z')
+        ? () => undo(editorView as EditorView)
+        : matchChord(e, 'Mod+Shift+Z') || matchChord(e, 'Mod+Y')
+          ? () => redo(editorView as EditorView)
+          : null
+    if (run) {
+      e.preventDefault()
+      run()
+      return
+    }
+  }
+  csvTable.handleKeydown(e, copyCsvSelection)
 }
 
 /** 列・行の選択をコピーしてステータスバーに出す。 */

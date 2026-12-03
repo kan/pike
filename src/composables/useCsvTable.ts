@@ -173,6 +173,12 @@ export function useCsvTable(opts: CsvTableOptions) {
     input.value = original ?? ''
     wrap.append(input)
     const initial = input.value
+    // 打鍵したか。NULL のセルは欄が空で始まるので、打って消したあと（空文字にしたい）と触っていないときを、
+    // 値だけでは見分けられない。
+    let typed = false
+    input.addEventListener('input', () => {
+      typed = true
+    })
     let done = false
     const close = (commit: boolean, value: string | null = input.value) => {
       if (done) return
@@ -183,8 +189,10 @@ export function useCsvTable(opts: CsvTableOptions) {
       box?.removeEventListener('scroll', onScroll)
       if (commit) {
         const next = value === null || edit.multiline ? value : value.replace(/\r?\n|\r/g, ' ')
-        // 触らずに閉じたら何もしない（NULL のセルを開いて閉じただけで空文字にしない）。
-        if (next === null ? original !== null : next !== initial) edit.commit(row, col, next)
+        // 触らずに閉じたら何もしない（NULL のセルを開いて閉じただけで空文字にしない）。NULL のセルに
+        // 打鍵したなら、空のままでも空文字にする。
+        const changed = next === null ? original !== null : next !== initial || (original === null && typed)
+        if (changed) edit.commit(row, col, next)
       }
       if (document.activeElement === document.body) box?.focus({ preventScroll: true })
     }

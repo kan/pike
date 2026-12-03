@@ -185,7 +185,8 @@ function resetEdits(info: DbEditInfo | null = null) {
 const cellEdit = computed<CsvCellEdit | null>(() => {
   const r = result.value
   const info = editInfo.value
-  if (view.value !== 'rows' || !r || !info || applying.value) return null
+  // 読み込み中は前の結果が見えたままだが、届いたら `resetEdits` が変更を捨てるので書かせない。
+  if (view.value !== 'rows' || !r || !info || applying.value || loading.value) return null
   return {
     multiline: true,
     canEdit: (row, col) => canEditDbCell(r, info, row.num - 1, col),

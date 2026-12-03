@@ -90,6 +90,8 @@ const EDIT_ROW_MISMATCH: &str = "db-edit-row-mismatch";
 /// 値の書き換えが待ちの上限を超えた。コンテナの中のクライアントは待つのをやめたあとも動き続ける
 /// ことがあるので、書けたかどうかは分からない（失敗とは言わない）。
 const EDIT_TIMEOUT: &str = "db-edit-timeout";
+/// 値の書き換えで、MySQL のテーブルのエンジンがトランザクションを持たない（MyISAM など）。
+const EDIT_NONTRANSACTIONAL: &str = "db-edit-nontransactional";
 
 /// `s` を `max` バイト以下の塊に分ける（文字の途中では切らない）。
 fn split_at_char_boundaries(s: &str, max: usize) -> Vec<&str> {
@@ -1061,7 +1063,9 @@ fn edit_info(schema: &DbResult) -> Option<EditInfo> {
         if name.is_empty() {
             continue;
         }
-        let ty = field(1).to_ascii_lowercase();
+        let full_ty = field(1).to_ascii_lowercase();
+        // 型の名前だけで見る（MySQL の `COLUMN_TYPE` は `enum('point','binary')` のように選択肢を括弧に持つ）。
+        let ty = full_ty.split('(').next().unwrap_or_default().trim();
         let extra = field(5).to_ascii_uppercase();
         // MySQL は `PRI`、PostgreSQL は制約を `PRI,UNI` のように並べる（`schema_sql`）。
         let is_key = field(4).split(',').any(|k| k.trim() == "PRI");
@@ -1070,14 +1074,22 @@ fn edit_info(schema: &DbResult) -> Option<EditInfo> {
         let spatial = ["geometry", "point", "linestring", "polygon"]
             .iter()
             .any(|b| ty.contains(b));
-        let bit = ty.starts_with("bit(") || ty == "bit";
-        // 生成列（MySQL の `extra` の `... GENERATED`、PostgreSQL は `schema_sql` が `GENERATED` と書く）と、
-        // PostgreSQL の `GENERATED ALWAYS AS IDENTITY`（`identity always`。`UPDATE` で値を入れられない）。
-        let generated = extra.contains("GENERATED") || extra == "IDENTITY ALWAYS";
+        let bit = ty == "bit";
+        // 生成列（MySQL の `extra` の `VIRTUAL GENERATED` / `STORED GENERATED`、PostgreSQL は `schema_sql` が
+        // `GENERATED` と書く）と、PostgreSQL の `GENERATED ALWAYS AS IDENTITY`（`identity always`。`UPDATE` で
+        // 値を入れられない）。**語として見る**: MySQL は式の既定値を持つ普通の列（`DEFAULT CURRENT_TIMESTAMP`）
+        // にも `DEFAULT_GENERATED` を書く。
+        let generated =
+            extra.split_whitespace().any(|w| w == "GENERATED") || extra == "IDENTITY ALWAYS";
         if field(2).eq_ignore_ascii_case("NO") {
             not_null.push(name.clone());
         }
         if is_key {
+            // 主キーの値は表示した文字列で `WHERE` に戻すので、元のバイトに戻らない型（バイナリなど）が
+            // 主キーにあると、別の行に当たりうる（`0xFF` と `0xEFBFBD` はどちらも `�` に見える）。
+            if binary || spatial || bit {
+                return None;
+            }
             key.push(name.clone());
         }
         if is_key || binary || spatial || bit || generated {
@@ -1141,6 +1153,16 @@ pub async fn db_update(
     let columns = session.schema(&table).await?;
     let info = edit_info(&columns).ok_or_else(|| EDIT_NO_KEY.to_owned())?;
     check_edits(&columns, &info, &edits)?;
+    // MyISAM などは途中で落ちても前の行が戻らない。確認ダイアログの前（`apply` が偽の呼び出し）で断る。
+    if engine == Engine::Mysql {
+        let tx = session
+            .query(&sql::mysql_transactional_sql(&table), None)
+            .await?;
+        let first = tx.rows.first().and_then(|r| r.first().cloned().flatten());
+        if !first.is_some_and(|v| v.eq_ignore_ascii_case("YES")) {
+            return Err(EDIT_NONTRANSACTIONAL.to_owned());
+        }
+    }
     let ident = sql::table_ident(engine, schema.as_deref(), &table);
     let preview = edits
         .iter()
@@ -1413,6 +1435,25 @@ mod tests {
         assert_eq!(info.not_null, ["id", "code", "seq", "seq_d"]);
         // 主キーが無ければ書き換えられない（ビューも）。
         assert_eq!(edit_info(&schema(&[["v", "int", "YES", "", "", ""]])), None);
+        // 主キーがバイナリなら、行を表示した値で指せないので書き換えられない。
+        assert_eq!(
+            edit_info(&schema(&[["k", "varbinary(16)", "NO", "", "PRI", ""]])),
+            None
+        );
+        // 型は名前だけで見る（選択肢の綴りに引かれない）。式の既定値（`DEFAULT_GENERATED`）は生成列ではない。
+        let s = schema(&[
+            ["id", "int", "NO", "", "PRI", ""],
+            ["kind", "enum('point','binary')", "YES", "", "", ""],
+            [
+                "at",
+                "timestamp",
+                "YES",
+                "CURRENT_TIMESTAMP",
+                "",
+                "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+            ],
+        ]);
+        assert_eq!(edit_info(&s).unwrap().readonly, ["id"]);
     }
 
     #[test]

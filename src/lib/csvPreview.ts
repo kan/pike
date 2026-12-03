@@ -73,7 +73,8 @@ export function parseCsvCellKey(key: string): { num: number; col: number } {
  * **ほかのセルは元の綴りのまま残す**（引用符で囲んであったセルも囲んだまま）。分けてから組み直すと、
  * 要らない引用符が外れたり付いたりして、触っていないセルまで差分に出る。新しい値は区切り・引用符・
  * 改行を含むときだけ `"` で囲み、中の `"` を二重化する（`splitDelimited` が読み戻せる形）。
- * 行のセルが足りなければ、空のセルを足して届かせる。
+ * 行のセルが足りなければ、空のセルを足して届かせる。行全体が空になるとき（1 列の表のセルを空にした）は
+ * `""` と書く（空の行は表を読むときに飛ばすので、レコードごと消えて見える）。
  */
 export function replaceDelimitedCell(line: string, delimiter: string, col: number, value: string): string {
   const bounds: [number, number][] = []
@@ -81,7 +82,8 @@ export function replaceDelimitedCell(line: string, delimiter: string, col: numbe
   const cell = quoteDelimitedCell(value, delimiter)
   if (col >= bounds.length) return line + delimiter.repeat(col - bounds.length + 1) + cell
   const [from, to] = bounds[col]
-  return line.slice(0, from) + cell + line.slice(to)
+  const next = line.slice(0, from) + cell + line.slice(to)
+  return next === '' ? '""' : next
 }
 
 export interface CsvSort {

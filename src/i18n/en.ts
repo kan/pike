@@ -1244,6 +1244,8 @@ export default {
     'Column "{column}" cannot be changed (it does not exist, or it is a primary key, binary or generated column).',
   'db.editRowMismatch':
     'A change did not match exactly one row by its primary key (the row may have been deleted or changed since it was loaded). Nothing was changed. Click Refresh to reload.',
+  'db.editNontransactional':
+    "This table's storage engine (such as MyISAM) has no transactions, so it cannot be edited here (rows already written could not be rolled back if a later one failed).",
   'db.editTimeout':
     'The update did not finish in time, so it is unknown whether it was written. Click Refresh to check before saving again.',
   'db.redisCliNoJson':

@@ -532,6 +532,9 @@ const EDIT_ROW_MISMATCH = 'db-edit-row-mismatch'
 /** セルの書き換えが待ちの上限を超えた（`db::EDIT_TIMEOUT`。書けたかは分からない）。 */
 const EDIT_TIMEOUT = 'db-edit-timeout'
 
+/** セルの書き換えで、MySQL のテーブルがトランザクションを持たない（`db::EDIT_NONTRANSACTIONAL`）。 */
+const EDIT_NONTRANSACTIONAL = 'db-edit-nontransactional'
+
 /**
  * 入力した SQL を、1 文も実行しないまま終えたか（クライアントのコマンド・長すぎる SQL・空の SQL・
  * 古い psql・コンテナに `sh` が無い）。それならテーブルの一覧は変わっていないので、読み直さなくてよい。
@@ -566,6 +569,7 @@ export function dbErrorText(error: unknown, target: DbTarget): string {
   if (s.startsWith(EDIT_BAD_COLUMN)) return t('db.editBadColumn', { column: s.slice(EDIT_BAD_COLUMN.length) })
   if (s === EDIT_ROW_MISMATCH) return t('db.editRowMismatch')
   if (s === EDIT_TIMEOUT) return t('db.editTimeout')
+  if (s === EDIT_NONTRANSACTIONAL) return t('db.editNontransactional')
   const missing = missingClients(error)
   if (!missing) return s
   const via = target.via

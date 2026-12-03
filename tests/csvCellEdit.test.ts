@@ -8,6 +8,9 @@ import type { DbEditInfo, DbResult } from '../src/types/db'
 
 test('replaceDelimitedCell は書き換えたセルだけを変え、ほかの綴りを残す', () => {
   assert.equal(replaceDelimitedCell('"a",b,"c"', ',', 1, 'x'), '"a",x,"c"')
+  // 1 列の表のセルを空にしても、行は消えない（空の行は読むときに飛ばす）。
+  assert.equal(replaceDelimitedCell('a', ',', 0, ''), '""')
+  assert.equal(parseCsv(['h', replaceDelimitedCell('a', ',', 0, '')], ',').rows.length, 1)
   // 区切り・引用符・改行を含む値だけを囲む。
   assert.equal(replaceDelimitedCell('a,b', ',', 0, 'x,y'), '"x,y",b')
   assert.equal(replaceDelimitedCell('a,b', ',', 1, 'say "hi"'), 'a,"say ""hi"""')
