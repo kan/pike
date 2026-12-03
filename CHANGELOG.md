@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
-- 依存ライブラリを更新した（tauri、marked、dompurify、vite ほか）
+- 依存ライブラリを更新した（tauri、vue、marked、dompurify、vite ほか）
 
 ## [0.75.0] - 2026-11-23
 
