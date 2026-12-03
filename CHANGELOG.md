@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-04
+
 ### Features
 
 - **issue・CI・Problems・Git のエラー・エディタからの依頼を、エージェントが動いているターミナルへ送るようにした**：これまでは直近にアクティブだったターミナルへ送っていたので、エージェントの隣で開いたシェルに入ることがありました。エージェントが動いていなければ、確認してから既定のエージェントを起動し、起動を確かめてから依頼を挿入します。確かめられない環境では、依頼をクリップボードにコピーします (#673)
@@ -2057,6 +2059,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.76.0]: https://github.com/kan/pike/releases/tag/v0.76.0
 [0.75.0]: https://github.com/kan/pike/releases/tag/v0.75.0
 [0.74.0]: https://github.com/kan/pike/releases/tag/v0.74.0
 [0.73.0]: https://github.com/kan/pike/releases/tag/v0.73.0
