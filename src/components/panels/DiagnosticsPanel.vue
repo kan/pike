@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Bot, Check, CircleAlert, Play, TriangleAlert } from 'lucide-vue-next'
 import { computed, onMounted, watch } from 'vue'
-import { injectToTerminal } from '../../composables/useTerminalInject'
+import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
 import { basename, fileDir, isAbsolutePath, pathSep } from '../../lib/paths'
 import { useDiagnosticsStore } from '../../stores/diagnostics'
@@ -24,7 +24,7 @@ function openDiagnostic(d: Diagnostic) {
 // Inject a fix request for this diagnostic into the terminal agent.
 function askAgentFix(d: Diagnostic) {
   const loc = `${d.file}:${d.line}:${d.column}`
-  injectToTerminal(t('diagnostics.fixPrompt', { loc, source: d.source, message: d.message }))
+  void injectToAgent(t('diagnostics.fixPrompt', { loc, source: d.source, message: d.message }))
 }
 
 // A project can override the linter command (#213); show it, since otherwise

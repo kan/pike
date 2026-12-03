@@ -200,6 +200,7 @@ function runAgentCommand(command: string, dir?: string | null) {
   const shell = terminalTab()?.shell ?? projectStore.currentProject?.shell
   const line = dir && shell ? runInDir(shell, dir, command) : command
   ptyWrite(ptyId, `${line}\r`).catch(() => {})
+  tabStore.setLaunchedCommand(props.tabId, command)
   expectReport(ptyId, command)
   terminal?.focus()
 }

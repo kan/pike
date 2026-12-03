@@ -148,7 +148,7 @@ function openInBrowser() {
 function askAgent() {
   const number = tab.value?.number
   if (number === undefined || !detail.value) return
-  injectIssuePrompt(ownUrl.value?.kind ?? 'issue', number, detail.value.title)
+  void injectIssuePrompt(ownUrl.value?.kind ?? 'issue', number, detail.value.title)
 }
 
 /**

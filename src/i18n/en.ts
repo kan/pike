@@ -329,7 +329,12 @@ export default {
   'terminal.wslElevationNotice': "Administrator doesn't apply inside WSL — use sudo for root.",
   'terminal.agentLaunch': 'Launch coding agent',
   'terminal.promptInject': 'Insert a saved prompt',
-  'terminal.injectNoTarget': 'No terminal to send to',
+  'terminal.injectNoAgent': 'No coding agent found to launch',
+  'terminal.injectLaunchConfirm': 'No terminal is running an agent. Launch {agent} and send the request?',
+  'terminal.injectCopiedForLaunch':
+    "Couldn't confirm the agent has started, so the request was copied to the clipboard. Paste it once the agent is ready.",
+  'terminal.injectAgentGone': 'The launched agent exited, so the request was copied to the clipboard.',
+  'terminal.injectCopyFailed': "Couldn't send the request to an agent or copy it to the clipboard.",
   'terminal.otherAgents': 'Other agents',
   'terminal.recentSessions': 'Recent sessions',
   'terminal.noSessions': 'No sessions to resume',

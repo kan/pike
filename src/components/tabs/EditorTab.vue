@@ -16,7 +16,7 @@ import { useMarkdownImages } from '../../composables/useMarkdownImages'
 import { useMarkdownLinkPaste } from '../../composables/useMarkdownLinkPaste'
 import { type OutlineJump, useOutlineSource } from '../../composables/useOutlineSource'
 import { usePreviewFind } from '../../composables/usePreviewFind'
-import { injectToTerminal } from '../../composables/useTerminalInject'
+import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
 import { type CsvData, type CsvSort, parseCsv } from '../../lib/csvPreview'
 import { blameField, editorBlame, hasBlame, requestBlame, setBlame } from '../../lib/editorBlame'
@@ -1448,7 +1448,7 @@ function copyLineRef() {
 
 function sendLineRefToTerminal() {
   withLineRef((ref) => {
-    injectToTerminal(ref)
+    void injectToAgent(ref)
   })
 }
 
@@ -1459,7 +1459,7 @@ function sendSelectionToTerminal() {
     if (!editorView) return
     const sel = editorView.state.selection.main
     if (sel.empty) return
-    injectToTerminal(`${ref}\n${editorView.state.doc.sliceString(sel.from, sel.to)}`)
+    void injectToAgent(`${ref}\n${editorView.state.doc.sliceString(sel.from, sel.to)}`)
   })
 }
 

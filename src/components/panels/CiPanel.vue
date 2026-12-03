@@ -12,7 +12,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useAnchoredPopup } from '../../composables/useAnchoredPopup'
-import { injectToTerminal } from '../../composables/useTerminalInject'
+import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
 import { approveCiRun, cancelCiRun, rerunCiRun } from '../../lib/ciActions'
 import { ciAgentPrompt } from '../../lib/ciPrompt'
@@ -148,7 +148,7 @@ function openJob(job: CiJob) {
 
 /** 「この CI の失敗を調べて直して」をターミナルのエージェントへ送る。文面は `lib/ciPrompt.ts`。 */
 function askAgent(run: CiRun) {
-  injectToTerminal(ciAgentPrompt(run))
+  void injectToAgent(ciAgentPrompt(run))
 }
 
 /** 同じ文面をクリップボードへ（文字列の流し込みが効かないエージェント向け）。 */

@@ -623,6 +623,13 @@ export const useTabStore = defineStore('tabs', () => {
     tab.agentRun = run
   }
 
+  /** ターミナルのボタンから走らせたエージェントの起動行を覚える（#673。`TerminalTab.launchedCommand`）。 */
+  function setLaunchedCommand(tabId: string, command: string) {
+    const tab = tabs.value.find((t) => t.id === tabId)
+    if (tab?.kind !== 'terminal') return
+    tab.launchedCommand = command
+  }
+
   /**
    * 復元で再開するセッションを覚える / 忘れる（#437。`TerminalTab.agentSession`）。
    * **再開の途中だという印（`restore.session`）もここで下ろす**: 相手が決まった時点で、
@@ -1675,6 +1682,7 @@ export const useTabStore = defineStore('tabs', () => {
     terminalByPty,
     markTabAwaiting,
     setAgentRun,
+    setLaunchedCommand,
     setAgentSession,
     clearAllAwaiting,
     awaitingProjectIds,
