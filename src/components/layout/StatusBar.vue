@@ -649,13 +649,15 @@ onUnmounted(() => {
 
     <!-- worktree / ブランチ / リポジトリは同じリポジトリの話なので 1 つの組にする。 -->
     <div v-if="hasRepoInfo" class="status-group">
-      <div v-if="worktreeStore.showSelector" class="branch-area">
+      <!-- Esc はセレクタとプルダウンの共通の親で受ける: フォーカスは開いた直後はセレクタに、
+           コピー（#682）のあとはその行のボタンにある。 -->
+      <div v-if="worktreeStore.showSelector" class="branch-area" @keydown.esc="closeWorktrees">
         <button class="status-item clickable" data-testid="worktree-selector" :title="t('worktree.tooltip')" @click="openWorktreeSwitcher">
           <FolderGit2 :size="14" :stroke-width="2" class="branch-icon" />
           <span>{{ worktreeLabel }}</span>
         </button>
 
-        <div v-if="showWorktrees" class="branch-dropdown popup-surface" @mousedown.stop @keydown.esc="closeWorktrees">
+        <div v-if="showWorktrees" class="branch-dropdown popup-surface" @mousedown.stop>
           <div class="dropdown-label">
             <span>{{ t('worktree.switch') }}</span>
             <HelpButton page="git.md#worktree" :size="13" />
@@ -703,7 +705,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="gitStore.status" class="branch-area">
+      <div v-if="gitStore.status" class="branch-area" @keydown.esc="closeBranches">
         <button
           class="status-item clickable"
           data-testid="branch-selector"
@@ -715,8 +717,7 @@ onUnmounted(() => {
           <span v-if="gitStore.status.isDirty" class="dirty-dot"></span>
         </button>
 
-        <!-- Esc は入力欄ではなくプルダウンで受ける: コピー（#682）のあとはフォーカスがボタンにある。 -->
-        <div v-if="showBranches" class="branch-dropdown popup-surface" @mousedown.stop @keydown.esc="closeBranches">
+        <div v-if="showBranches" class="branch-dropdown popup-surface" @mousedown.stop>
           <input
             v-model="branchQuery"
             class="branch-search"
