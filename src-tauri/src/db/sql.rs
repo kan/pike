@@ -243,6 +243,18 @@ pub fn tables_sql(engine: Engine) -> String {
     }
 }
 
+/// MySQL のテーブルのストレージエンジンがトランザクションを持つか（1 行 1 列の `YES` / `NO`。
+/// ビューは行が無い）。MyISAM などは `START TRANSACTION` の中でも書いた行が戻らないので、
+/// セルの書き換え（`update_script`）の「全部か、何もしないか」が成り立たない。
+pub fn mysql_transactional_sql(table: &str) -> String {
+    let lit = string_literal(Engine::Mysql, table);
+    format!(
+        "SELECT e.TRANSACTIONS AS tx FROM information_schema.TABLES t \
+         JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
+         WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = {lit}"
+    )
+}
+
 /// 列の定義（列名・型・NULL 可否・既定値・キー・補足）。
 pub fn schema_sql(engine: Engine, table: &str) -> String {
     let lit = string_literal(engine, table);
@@ -263,7 +275,9 @@ pub fn schema_sql(engine: Engine, table: &str) -> String {
                ELSE 'FK' END, ',' ORDER BY con.contype) FROM pg_constraint con \
               WHERE con.conrelid = a.attrelid AND a.attnum = ANY (con.conkey) \
               AND con.contype IN ('p', 'u', 'f')) AS \"key\", \
-             CASE WHEN a.attidentity <> '' THEN 'identity' ELSE '' END AS \"extra\" \
+             CASE WHEN COALESCE(to_jsonb(a) ->> 'attgenerated', '') <> '' THEN 'GENERATED' \
+               WHEN a.attidentity = 'a' THEN 'identity always' \
+               WHEN a.attidentity <> '' THEN 'identity' ELSE '' END AS \"extra\" \
              FROM pg_attribute a LEFT JOIN pg_attrdef d \
                ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
              WHERE a.attrelid = (SELECT c.oid FROM pg_class c \
@@ -281,10 +295,7 @@ pub fn schema_sql(engine: Engine, table: &str) -> String {
 /// 確かめたのとは別のテーブル（`public.pg_class` のつもりが `pg_catalog.pg_class`）を読む。
 /// MySQL は今の DB の中でしか探さないので修飾しない。
 pub fn rows_sql(engine: Engine, schema: Option<&str>, table: &str, limit: Option<usize>) -> String {
-    let ident = match schema {
-        Some(s) => format!("{}.{}", quote_ident(engine, s), quote_ident(engine, table)),
-        None => quote_ident(engine, table),
-    };
+    let ident = table_ident(engine, schema, table);
     let select = match limit {
         Some(n) => format!("SELECT * FROM {ident} LIMIT {n}"),
         None => format!("SELECT * FROM {ident}"),
@@ -293,6 +304,110 @@ pub fn rows_sql(engine: Engine, schema: Option<&str>, table: &str, limit: Option
         Engine::Mysql => select,
         Engine::Postgres => pg_copy(&select),
     }
+}
+
+/// テーブルの識別子。PostgreSQL は一覧が返したスキーマで修飾する（`rows_sql` の doc）。
+pub fn table_ident(engine: Engine, schema: Option<&str>, table: &str) -> String {
+    match schema {
+        Some(s) => format!("{}.{}", quote_ident(engine, s), quote_ident(engine, table)),
+        None => quote_ident(engine, table),
+    }
+}
+
+/// 列と値の組（#672 のセルの編集）。`value` が None なら NULL。
+#[derive(Debug, Clone, Deserialize)]
+pub struct ColumnValue {
+    pub column: String,
+    pub value: Option<String>,
+}
+
+/// 1 行ぶんの変更。`key` は主キーの列と元の値（行を指す）、`set` は書き換える列と新しい値。
+#[derive(Debug, Clone, Deserialize)]
+pub struct RowEdit {
+    pub key: Vec<ColumnValue>,
+    pub set: Vec<ColumnValue>,
+}
+
+fn value_literal(engine: Engine, value: Option<&str>) -> String {
+    value.map_or_else(|| "NULL".to_owned(), |v| string_literal(engine, v))
+}
+
+/// 主キーで 1 行を指す条件。値は文字列のリテラルで書き、列の型への変換は DB に任せる
+/// （MySQL も PostgreSQL も、文字列のリテラルを数や日付の列と比べられる）。
+fn key_condition(engine: Engine, key: &[ColumnValue]) -> String {
+    key.iter()
+        .map(|k| match k.value.as_deref() {
+            Some(v) => format!(
+                "{} = {}",
+                quote_ident(engine, &k.column),
+                string_literal(engine, v)
+            ),
+            None => format!("{} IS NULL", quote_ident(engine, &k.column)),
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// 1 行を書き換える `UPDATE`（確かめの画面に出すもの）。
+pub fn update_statement(engine: Engine, ident: &str, edit: &RowEdit) -> String {
+    let set = edit
+        .set
+        .iter()
+        .map(|c| {
+            let value = value_literal(engine, c.value.as_deref());
+            format!("{} = {value}", quote_ident(engine, &c.column))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "UPDATE {ident} SET {set} WHERE {}",
+        key_condition(engine, &edit.key)
+    )
+}
+
+/// **主キーに当たる行がちょうど 1 つでなければエラーにする文。** 表を読んだあとに行が消えていたり、
+/// 表示で切った値がキーに混ざっていたりすると、`UPDATE` は 0 行に当たって黙って成功する。クライアントの
+/// スクリプトは条件で分岐できないので、当たらないときだけ 2 行を返すスカラーの副問い合わせで
+/// 落とす（MySQL は `ERROR 1242 (21000)`、PostgreSQL は `ERROR: 21000`。どちらも SQLSTATE `21000`）。
+/// 落ちるとクライアントが止まり（MySQL は `--force` 無し、psql は `ON_ERROR_STOP=1`）、
+/// `COMMIT` に届かないまま接続が切れるので、それまでの `UPDATE` も取り消される。
+fn row_check_statement(engine: Engine, ident: &str, key: &[ColumnValue]) -> String {
+    let count = format!(
+        "SELECT COUNT(*) FROM {ident} WHERE {}",
+        key_condition(engine, key)
+    );
+    let from_dual = match engine {
+        Engine::Mysql => " FROM DUAL",
+        Engine::Postgres => "",
+    };
+    format!(
+        "SELECT (SELECT 1 UNION ALL SELECT 2{from_dual} WHERE ({count}) <> 1) AS pike_row_check"
+    )
+}
+
+/// 変更をまとめて流すスクリプト。1 つのトランザクションで、行ごとに確かめてから書き換える。
+pub fn update_script(engine: Engine, ident: &str, edits: &[RowEdit]) -> String {
+    let begin = match engine {
+        Engine::Mysql => "START TRANSACTION;",
+        Engine::Postgres => "BEGIN;",
+    };
+    let mut script = format!("{begin}\n");
+    for edit in edits {
+        script.push_str(&row_check_statement(engine, ident, &edit.key));
+        script.push_str(";\n");
+        script.push_str(&update_statement(engine, ident, edit));
+        script.push_str(";\n");
+    }
+    script.push_str("COMMIT;\n");
+    script
+}
+
+/// 確かめの文が落としたか（SQLSTATE `21000`。`row_check_statement` の doc）。`UPDATE` の値は
+/// リテラルだけで副問い合わせを持たないので、ほかにこの SQLSTATE を出す文は無い。**SQLSTATE を
+/// 書く位置で見る**（MySQL は `ERROR 1242 (21000)`、psql は `VERBOSITY=verbose` の `ERROR:  21000:`）。
+/// 本文には弾かれた値（`'21000x'`）がそのまま出るので、ただ含むかでは見分けられない。
+pub fn row_check_failed(stderr: &str) -> bool {
+    stderr.contains("(21000)") || stderr.contains("ERROR:  21000:")
 }
 
 /// 入力された SQL（#646）の流し方。
@@ -957,6 +1072,76 @@ pub fn format_record(format: DumpFormat, cells: &[Cell]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cv(column: &str, value: Option<&str>) -> ColumnValue {
+        ColumnValue {
+            column: column.to_owned(),
+            value: value.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn update_statement_quotes_columns_and_values() {
+        let edit = RowEdit {
+            key: vec![cv("id", Some("5"))],
+            set: vec![cv("na`me", Some("it's")), cv("note", None)],
+        };
+        assert_eq!(
+            update_statement(Engine::Mysql, "`t`", &edit),
+            "UPDATE `t` SET `na``me` = _utf8mb4 X'69742773', `note` = NULL WHERE `id` = _utf8mb4 X'35'"
+        );
+        assert_eq!(
+            update_statement(Engine::Postgres, "\"public\".\"t\"", &edit),
+            "UPDATE \"public\".\"t\" SET \"na`me\" = E'it''s', \"note\" = NULL WHERE \"id\" = E'5'"
+        );
+    }
+
+    #[test]
+    fn update_script_checks_each_row_inside_one_transaction() {
+        let edit = RowEdit {
+            key: vec![cv("a", Some("1")), cv("b", Some("x"))],
+            set: vec![cv("v", Some("y"))],
+        };
+        let script = update_script(Engine::Postgres, "\"t\"", &[edit]);
+        assert_eq!(
+            script,
+            "BEGIN;\n\
+             SELECT (SELECT 1 UNION ALL SELECT 2 WHERE (SELECT COUNT(*) FROM \"t\" WHERE \"a\" = E'1' AND \"b\" = E'x') <> 1) AS pike_row_check;\n\
+             UPDATE \"t\" SET \"v\" = E'y' WHERE \"a\" = E'1' AND \"b\" = E'x';\n\
+             COMMIT;\n"
+        );
+        let mysql = update_script(
+            Engine::Mysql,
+            "`t`",
+            &[RowEdit {
+                key: vec![cv("id", Some("1"))],
+                set: vec![cv("v", None)],
+            }],
+        );
+        assert!(mysql.starts_with("START TRANSACTION;\n"));
+        assert!(mysql.contains("SELECT 2 FROM DUAL WHERE (SELECT COUNT(*) FROM `t` WHERE"));
+        assert!(mysql.ends_with("COMMIT;\n"));
+    }
+
+    #[test]
+    fn row_check_failure_is_sqlstate_21000() {
+        assert!(row_check_failed(
+            "ERROR 1242 (21000) at line 2: Subquery returns more than 1 row"
+        ));
+        assert!(row_check_failed(
+            "psql:<stdin>:3: ERROR:  21000: more than one row returned by a subquery used as an expression"
+        ));
+        assert!(!row_check_failed(
+            "ERROR 1054 (42S22) at line 3: Unknown column 'x'"
+        ));
+        // 本文に出た値の中の `21000` は数えない。
+        assert!(!row_check_failed(
+            "ERROR 1366 (HY000) at line 3: Incorrect integer value: '21000x' for column 'n' at row 1"
+        ));
+        assert!(!row_check_failed(
+            "psql:<stdin>:3: ERROR:  22P02: invalid input syntax for type integer: \"21000x\""
+        ));
+    }
 
     fn read_all(engine: Engine, chunks: &[&[u8]]) -> Vec<Vec<Cell>> {
         let mut reader = RecordReader::new(engine, OutputMode::Records);

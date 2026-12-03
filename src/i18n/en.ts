@@ -1227,6 +1227,27 @@ export default {
   'db.sqlTooLong': 'SQL passed to a container is limited to {limit} KiB. Split it and run the parts.',
   'db.sqlEmpty': 'There is no statement to run (only whitespace and comments).',
   'db.redisBadDatabase': 'Enter the DB number as a whole number of 0 or more (got: {value}).',
+  'db.editHint':
+    'Double-click a cell to change its value. Nothing is written to the database until you click "Save Changes".',
+  'db.editNoKeyHint': 'Tables without a primary key (and views) cannot be edited.',
+  'db.pendingEdits': '{count} unsaved change(s)',
+  'db.saveEdits': 'Save Changes',
+  'db.applying': 'Saving…',
+  'db.discardEditsButton': 'Discard',
+  'db.discardEdits': 'There are {count} unsaved change(s). Discard them?',
+  'db.confirmUpdate':
+    'Run the following {count} UPDATE statement(s) in one transaction. If any of them fails, all of them are rolled back.',
+  'db.updated': 'Updated {count} row(s)',
+  'db.editNoKey': 'This table has no primary key (or its key has changed), so it cannot be edited.',
+  'db.editEmpty': 'There is nothing to change.',
+  'db.editBadColumn':
+    'Column "{column}" cannot be changed (it does not exist, or it is a primary key, binary or generated column).',
+  'db.editRowMismatch':
+    'A change did not match exactly one row by its primary key (the row may have been deleted or changed since it was loaded). Nothing was changed. Click Refresh to reload.',
+  'db.editNontransactional':
+    "This table's storage engine (such as MyISAM) has no transactions, so it cannot be edited here (rows already written could not be rolled back if a later one failed).",
+  'db.editTimeout':
+    'The update did not finish in time, so it is unknown whether it was written. Click Refresh to check before saving again.',
   'db.redisCliNoJson':
     'This redis-cli is too old: it lacks --quoted-json, which is needed to read its output. Update redis-cli to 7.0 or later.',
   'redis.pattern': 'Key pattern (Enter to search)',
@@ -1522,6 +1543,9 @@ export default {
   // CSV Preview
   'csv.empty': 'Empty file',
   'csv.copied': 'Copied the selection as tab-separated text',
+  'csv.setNull': 'Set to NULL',
+  'csv.editStale':
+    'The text changed before the table was reloaded, so the cell was not changed. Try again once the table updates.',
   'csv.sortAsc': 'Sort Ascending',
   'csv.sortDesc': 'Sort Descending',
   'csv.sortReset': 'Restore Original Order',

@@ -189,3 +189,48 @@
 .csv-preview.wrap th {
   white-space: nowrap;
 }
+
+/* 書き換えて未保存のセル（DB ビューワの編集、#672。`CsvData.edited`）。 */
+.csv-preview td.csv-edited {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* セルの編集の入力欄（`useCsvTable` の `openEditor`）。`body` に置くので `csv-preview` の外。 */
+.csv-cell-editor {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  background: var(--bg-primary);
+  border: 1px solid var(--accent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.csv-cell-editor textarea {
+  flex: 1;
+  min-width: 0;
+  max-width: 480px;
+  min-height: 24px;
+  padding: 3px 7px;
+  border: none;
+  outline: none;
+  resize: both;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.csv-cell-editor button {
+  padding: 0 6px;
+  border: none;
+  border-left: 1px solid var(--border);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-style: italic;
+  cursor: pointer;
+}

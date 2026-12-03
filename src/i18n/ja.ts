@@ -1225,6 +1225,25 @@ export default {
   'db.sqlTooLong': 'コンテナへ渡せる SQL は {limit} KiB までです。分けて実行してください',
   'db.sqlEmpty': '実行する文がありません（空白とコメントだけです）',
   'db.redisBadDatabase': 'DB 番号は 0 以上の整数で入れてください（入力：{value}）',
+  'db.editHint': 'セルをダブルクリックすると値を書き換えられます。「変更を保存」を押すまで DB には書き込みません',
+  'db.editNoKeyHint': '主キーの無いテーブル（とビュー）は書き換えられません',
+  'db.pendingEdits': '未保存の変更が {count} 件あります',
+  'db.saveEdits': '変更を保存',
+  'db.applying': '保存中…',
+  'db.discardEditsButton': '取り消す',
+  'db.discardEdits': '未保存の変更が {count} 件あります。捨ててよいですか？',
+  'db.confirmUpdate':
+    '次の {count} 件の UPDATE を 1 つのトランザクションで実行します。どれかが失敗したら全部を取り消します。',
+  'db.updated': '{count} 行を書き換えました',
+  'db.editNoKey': 'このテーブルは主キーが無い（または変わった）ので、書き換えられません',
+  'db.editEmpty': '書き換える値がありません',
+  'db.editBadColumn': '列「{column}」は書き換えられません（無い列か、主キー・バイナリ・生成列です）',
+  'db.editRowMismatch':
+    '主キーに当たる行がちょうど 1 つではない変更がありました（読み込んだあとに行が消えたか、変わった可能性があります）。何も書き換えていません。「更新」で読み直してください',
+  'db.editNontransactional':
+    'このテーブルのストレージエンジン（MyISAM など）はトランザクションを持たないので、書き換えられません（途中で失敗すると、それまでの行を元に戻せないため）',
+  'db.editTimeout':
+    '書き換えが時間内に終わりませんでした。書き込まれたかどうかは分かりません。保存し直す前に、「更新」で読み直して確かめてください',
   'db.redisCliNoJson':
     'この redis-cli は古いので使えません。出力を JSON で受け取る --quoted-json が要ります。redis-cli を 7.0 以降に更新してください',
   'redis.pattern': 'キーのパターン（Enter で検索）',
@@ -1518,6 +1537,8 @@ export default {
   // CSV Preview
   'csv.empty': '空のファイルです',
   'csv.copied': '選択した範囲をタブ区切りでコピーしました',
+  'csv.setNull': 'NULL にする',
+  'csv.editStale': '表を読み直す前に本文が変わったので、書き換えませんでした。表が更新されてからやり直してください',
   'csv.sortAsc': '昇順で並べ替え',
   'csv.sortDesc': '降順で並べ替え',
   'csv.sortReset': '元の順に戻す',

@@ -25,6 +25,11 @@ const inputMasked = ref(false)
 /** 添えるチェックボックスの文言。空なら出さない。 */
 const optionLabel = ref('')
 const optionChecked = ref(false)
+/**
+ * 本文の下に等幅のまま見せる詳細（#672 の `UPDATE` 文）。空なら出さない。本文は空白を畳む
+ * （`pre-line`）ので、空白まで正確に見せたいものはこちらに渡す。
+ */
+const detail = ref('')
 let resolveFn: (() => void) | null = null
 /**
  * 確認の答え（#342）。**「いいえ」と「答える前に別のダイアログへ置き換わった」を分ける。**
@@ -52,6 +57,7 @@ function dismiss() {
   // `infoDialog` / `promptDialog` に無関係なチェックボックスが付いて残る。
   optionLabel.value = ''
   optionChecked.value = false
+  detail.value = ''
   if (confirmValue) {
     confirmValue({ ok: false, displaced: true })
     confirmValue = null
@@ -92,11 +98,13 @@ export function dialogOpen(): boolean {
 export async function confirmWithOption(
   msg: string,
   label: string,
+  detailText = '',
 ): Promise<{ ok: boolean; checked: boolean; displaced: boolean }> {
   dismiss()
   message.value = msg
   mode.value = 'confirm'
   optionLabel.value = label
+  detail.value = detailText
   visible.value = true
   const { ok, displaced } = await new Promise<ConfirmResult>((resolve) => {
     confirmValue = resolve
@@ -123,8 +131,9 @@ export async function askOnce(storageKey: string, key: string, msg: string): Pro
   return ok
 }
 
-export async function confirmDialog(msg: string): Promise<boolean> {
-  return (await confirmWithOption(msg, '')).ok
+/** 確認。`detailText` は本文の下に等幅で見せる詳細（`detail`）。 */
+export async function confirmDialog(msg: string, detailText = ''): Promise<boolean> {
+  return (await confirmWithOption(msg, '', detailText)).ok
 }
 
 /**
@@ -252,6 +261,7 @@ export function useConfirmDialog() {
     inputMasked,
     optionLabel,
     optionChecked,
+    detail,
     choices,
     respond,
     choose,

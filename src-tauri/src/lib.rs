@@ -2134,6 +2134,7 @@ pub fn run() {
             db::db_probe,
             db::db_schema,
             db::db_rows,
+            db::db_update,
             db::db_dump,
             db::db_execute,
             db::redis::redis_container_defaults,

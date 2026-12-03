@@ -7,17 +7,21 @@
  * `lib/csvPreview.ts`（描画）と `useCsvSelection.ts`（選択）。見た目は `assets/csvTable.css`
  * （表の器に `csv-preview` の class を付ける）。
  */
-import { computed, nextTick, type Ref, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, type Ref, ref, watch } from 'vue'
+import { t } from '../i18n'
 import {
   type CsvData,
   type CsvPartialLoad,
+  type CsvRow,
   type CsvSort,
+  cellsOf,
   csvPageBounds,
   nextCsvSort,
   renderCsvPage,
   sortCsvRows,
 } from '../lib/csvPreview'
 import { matchChord } from '../lib/keys'
+import { useOverlay } from '../lib/overlay'
 import { useSettingsStore } from '../stores/settings'
 import { useCsvSelection } from './useCsvSelection'
 import '../assets/csvTable.css'
@@ -38,6 +42,28 @@ export interface CsvTableOptions {
   partial?: () => CsvPartialLoad | null
   /** 部分読み込みの「続きを読む」（エディタだけ）。 */
   onLoadMore?: () => void
+  /** セルの編集（#672）。null なら編集させない（読み取り専用・部分読み込み・スキーマなど）。 */
+  edit?: () => CsvCellEdit | null
+}
+
+/**
+ * セルの編集（#672）。セルをダブルクリックすると、その上に入力欄を重ねる。Enter・欄の外のクリック・
+ * 表のスクロールで確定し、Esc でやめる。**書き戻し方は呼び出し側が決める**（CSV は本文の行を
+ * 書き換え、DB は未保存の変更として持って、確かめてから `UPDATE` を流す）。
+ */
+export interface CsvCellEdit {
+  /** そのセルを書き換えられるか。 */
+  canEdit: (row: CsvRow, col: number) => boolean
+  /** 書き換えを確定する。値が変わったときだけ呼ぶ。null は NULL（`allowNull` のセルだけ）。 */
+  commit: (row: CsvRow, col: number, value: string | null) => void
+  /** 「NULL にする」のボタンを出すか（DB の NULL を許す列）。 */
+  allowNull?: (row: CsvRow, col: number) => boolean
+  /**
+   * 値に改行を入れられるか（Shift+Enter で改行）。**ファイルの CSV は入れられない**: 表は本文を
+   * 1 行ずつ読むので（`parseCsv`）、引用符の中の改行を書くと次に読んだときに行が割れる。
+   * 入れられないときは、貼り付けた改行を空白にする。
+   */
+  multiline: boolean
 }
 
 export function useCsvTable(opts: CsvTableOptions) {
@@ -95,10 +121,113 @@ export function useCsvTable(opts: CsvTableOptions) {
     return data ? renderCsvPage(data, rows.value, bounds.value, sort.value, opts.partial?.() ?? null) : ''
   })
 
-  // 選択の印は描画に焼き込んでいないので、作り直された表に付け直す。
+  // 選択の印は描画に焼き込んでいないので、作り直された表に付け直す。編集中の入力欄は描き直す前の
+  // セルの位置に重なっているので、確定して閉じる。
   watch(html, () => {
+    editor?.close(true)
     if (active()) void nextTick(selection.paint)
   })
+
+  // --- セルの編集（#672） ---
+
+  /** 開いている入力欄。`close(true)` で確定、`close(false)` でやめる。 */
+  let editor: { close: (commit: boolean) => void } | null = null
+  /** 入力欄が開いているか（手前に浮くものとして数える、#396）。 */
+  const editing = ref(false)
+  useOverlay(() => editing.value)
+  onScopeDispose(() => editor?.close(false))
+
+  /** 表のダブルクリック。書き換えられるセルなら入力欄を開く。 */
+  function handleDblClick(e: MouseEvent) {
+    const edit = opts.edit?.()
+    const data = opts.data()
+    const td = (e.target as HTMLElement).closest<HTMLTableCellElement>('tbody td')
+    if (!edit || !data || !td || td.classList.contains('csv-row-num')) return
+    const at = selection.locate(td)
+    if (at.row === null || at.col === null) return
+    const row = rows.value[bounds.value.offset + at.row]
+    if (!row || !edit.canEdit(row, at.col)) return
+    e.preventDefault()
+    // ダブルクリックが選んだ単語の選択を消す（入力欄を重ねたあとも青く残る）。
+    window.getSelection()?.removeAllRanges()
+    openEditor(td, row, at.col, cellsOf(row, data.delimiter)[at.col] ?? null, edit)
+  }
+
+  /**
+   * セルの上に入力欄を重ねる。**`body` に置き、表の器（`v-html`）の中には入れない**: 器の中は描き直す
+   * たびに `innerHTML` ごと差し替わるので、打っている途中の欄が消える。位置は開いたときのセルの
+   * 矩形で決めるので、表がスクロールしたら確定して閉じる（欄だけがその場に残らないように）。
+   */
+  function openEditor(td: HTMLElement, row: CsvRow, col: number, original: string | null, edit: CsvCellEdit) {
+    editor?.close(true)
+    const box = opts.container.value
+    const rect = td.getBoundingClientRect()
+    const wrap = document.createElement('div')
+    wrap.className = 'csv-cell-editor popup-surface'
+    wrap.style.left = `${rect.left}px`
+    wrap.style.top = `${rect.top}px`
+    wrap.style.minWidth = `${Math.max(rect.width, 160)}px`
+    const input = document.createElement('textarea')
+    input.rows = 1
+    input.spellcheck = false
+    input.value = original ?? ''
+    wrap.append(input)
+    const initial = input.value
+    // 打鍵したか。NULL のセルは欄が空で始まるので、打って消したあと（空文字にしたい）と触っていないときを、
+    // 値だけでは見分けられない。
+    let typed = false
+    input.addEventListener('input', () => {
+      typed = true
+    })
+    let done = false
+    const close = (commit: boolean, value: string | null = input.value) => {
+      if (done) return
+      done = true
+      editor = null
+      editing.value = false
+      wrap.remove()
+      box?.removeEventListener('scroll', onScroll)
+      if (commit) {
+        const next = value === null || edit.multiline ? value : value.replace(/\r?\n|\r/g, ' ')
+        // 触らずに閉じたら何もしない（NULL のセルを開いて閉じただけで空文字にしない）。NULL のセルに
+        // 打鍵したなら、空のままでも空文字にする。
+        const changed = next === null ? original !== null : next !== initial || (original === null && typed)
+        if (changed) edit.commit(row, col, next)
+      }
+      if (document.activeElement === document.body) box?.focus({ preventScroll: true })
+    }
+    const onScroll = () => close(true)
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close(false)
+      } else if (e.key === 'Enter' && !(edit.multiline && (e.shiftKey || e.altKey))) {
+        e.preventDefault()
+        close(true)
+      }
+    })
+    input.addEventListener('blur', () => close(true))
+    if (edit.allowNull?.(row, col)) {
+      const nullBtn = document.createElement('button')
+      nullBtn.type = 'button'
+      nullBtn.textContent = 'NULL'
+      nullBtn.title = t('csv.setNull')
+      // 押したときに入力欄の blur で先に確定しないよう、フォーカスを動かさない。
+      nullBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault()
+        close(true, null)
+      })
+      wrap.append(nullBtn)
+    }
+    box?.addEventListener('scroll', onScroll, { passive: true })
+    document.body.append(wrap)
+    input.focus()
+    input.select()
+    editor = { close }
+    editing.value = true
+  }
 
   /**
    * 表に描いた操作（並べ替えのボタンとページ送り）。受け持ったら true。
@@ -160,5 +289,5 @@ export function useCsvTable(opts: CsvTableOptions) {
     }
   }
 
-  return { sort, selection, setSort, html, handleClick, handleChange, handleKeydown }
+  return { sort, selection, setSort, html, handleClick, handleChange, handleKeydown, handleDblClick }
 }

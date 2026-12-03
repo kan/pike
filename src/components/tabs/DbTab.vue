@@ -14,23 +14,29 @@
  */
 import { Copy, Play, RefreshCw, Save } from 'lucide-vue-next'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { useCsvTable } from '../../composables/useCsvTable'
+import { confirmDialog } from '../../composables/useConfirmDialog'
+import { type CsvCellEdit, useCsvTable } from '../../composables/useCsvTable'
 import { useI18n } from '../../i18n'
+import { csvCellKey } from '../../lib/csvPreview'
 import {
+  canEditDbCell,
+  type DbPendingEdits,
   dbErrorText,
   dbResultToCsv,
+  dbRowEdits,
   ENGINE_LABELS,
   formatDbResult,
+  overlayDbEdits,
   rejectedBeforeRun,
   tableBadge,
 } from '../../lib/dbViewer'
 import { hostDefaultShell } from '../../lib/host'
 import { chordLabel, matchChord } from '../../lib/keys'
-import { dbDump, dbExecute, dbProbe, dbRows, dbSchema, fsWriteFile, pickSaveFile } from '../../lib/tauri'
+import { dbDump, dbExecute, dbProbe, dbRows, dbSchema, dbUpdate, fsWriteFile, pickSaveFile } from '../../lib/tauri'
 import { useDbStore } from '../../stores/db'
 import { useStatusMessageStore } from '../../stores/statusMessage'
 import { useTabStore } from '../../stores/tabs'
-import type { DbDumpFormat, DbExec, DbResult, DbTable, DbTarget } from '../../types/db'
+import type { DbDumpFormat, DbEditInfo, DbExec, DbResult, DbTable, DbTarget } from '../../types/db'
 import type { DbTab } from '../../types/tab'
 
 const { t } = useI18n()
@@ -73,6 +79,7 @@ async function loadTables(to: DbTarget) {
   error.value = null
   selectedTable.value = null
   result.value = null
+  resetEdits()
   try {
     // 読み直しも `db_probe` の 1 回（ストアの `open` と同じ問い合わせ）。DB の一覧が取れない
     // （`databases` が null）ときは、切り替えの欄に今の DB だけを出す。テーブルの一覧は読めて
@@ -102,6 +109,10 @@ async function loadTables(to: DbTarget) {
 async function switchDatabase(select: HTMLSelectElement) {
   const tb = tab.value
   if (!tb) return
+  if (!(await confirmDiscard(false))) {
+    select.value = currentDatabase.value ?? ''
+    return
+  }
   // DB を切り替えただけでは保存しない（DB ごとに保存した接続の行が増えて、上限で本当に保存した
   // 接続を押し出すため）。
   const ok = await db.open({ ...tb.target, database: select.value }, { tabId: tb.id, save: false })
@@ -117,9 +128,15 @@ const filteredTables = computed(() => {
 })
 
 /** テーブルを選ぶ。SQL の表示から選んだときはレコードの表示へ移る（一覧の行はテーブルを見る入口なので）。 */
-function selectTable(name: string) {
+async function selectTable(name: string) {
+  if (name !== selectedTable.value && !(await confirmDiscard())) return
   selectedTable.value = name
   if (view.value === 'sql') view.value = 'rows'
+}
+
+/** 表示（レコード / スキーマ / SQL）を切り替える。レコードの未保存の変更は、捨ててよいかを聞いてから。 */
+async function setView(next: 'rows' | 'schema' | 'sql') {
+  if (next !== view.value && (await confirmDiscard())) view.value = next
 }
 
 async function loadResult() {
@@ -130,16 +147,105 @@ async function loadResult() {
   loading.value = true
   error.value = null
   try {
-    const r = view.value === 'rows' ? await dbRows(to, table) : await dbSchema(to, table)
+    const rows = view.value === 'rows' ? await dbRows(to, table) : null
+    const r = rows ?? (await dbSchema(to, table))
     if (my !== seq) return
     result.value = r
+    resultTable = table
+    resetEdits(rows?.edit ?? null)
   } catch (e) {
     if (my !== seq) return
     result.value = null
+    resetEdits()
     error.value = dbErrorText(e, to)
   } finally {
     if (my === seq) loading.value = false
   }
+}
+
+// --- セルの編集（#672） ---
+
+/** 今の結果を書き換えられるか（レコードの表示で、主キーのあるテーブルだけ）。 */
+const editInfo = shallowRef<DbEditInfo | null>(null)
+/** 今の結果がどのテーブルのものか（保存の宛先。選択を変えた直後は `selectedTable` と食い違う）。 */
+let resultTable: string | null = null
+/**
+ * 未保存の変更（鍵は `csvCellKey(行番号, 列)`）。**保存するまで DB には何も送らない**。丸ごと差し替えて
+ * 持つ（`Map` の中身の変化は追わない）。
+ */
+const pending = shallowRef<DbPendingEdits>(new Map())
+const applying = ref(false)
+
+/** 結果を差し替えたときに、書き換えの可否を置き換えて未保存の変更を捨てる。 */
+function resetEdits(info: DbEditInfo | null = null) {
+  editInfo.value = info
+  pending.value = new Map()
+}
+
+const cellEdit = computed<CsvCellEdit | null>(() => {
+  const r = result.value
+  const info = editInfo.value
+  // 読み込み中は前の結果が見えたままだが、届いたら `resetEdits` が変更を捨てるので書かせない。
+  if (view.value !== 'rows' || !r || !info || applying.value || loading.value) return null
+  return {
+    multiline: true,
+    canEdit: (row, col) => canEditDbCell(r, info, row.num - 1, col),
+    allowNull: (_, col) => !info.notNull.includes(r.columns[col] ?? ''),
+    commit: (row, col, value) => {
+      // 入力欄を開いたあとで結果が差し替わっていたら（読み直し・接続先の切り替え）、行番号は別の行を指す。
+      if (result.value !== r) return
+      const key = csvCellKey(row.num, col)
+      const next = new Map(pending.value)
+      // 元の値に戻したら、変更から外す（印も消える）。
+      if (r.rows[row.num - 1]?.[col] === value) next.delete(key)
+      else next.set(key, value)
+      pending.value = next
+    },
+  }
+})
+
+/**
+ * 未保存の変更を捨ててよいか（テーブル・表示・接続先を変える前、読み直す前）。変更が無ければ聞かない。
+ *
+ * `clear` が偽なら聞くだけで捨てない（接続先・DB の切り替え）。切り替えは接続のダイアログや接続の
+ * 失敗で取りやめになりうるので、捨てるのは切り替わったとき（`loadTables` の `resetEdits`）に任せる。
+ */
+async function confirmDiscard(clear = true): Promise<boolean> {
+  if (pending.value.size === 0) return true
+  if (!(await confirmDialog(t('db.discardEdits', { count: pending.value.size })))) return false
+  if (clear) pending.value = new Map()
+  return true
+}
+
+/**
+ * 「変更を保存」。発行する `UPDATE` を Rust に組ませて見せ、OK なら 1 つのトランザクションで流す。
+ * 成功したら読み直す（DB が値を丸めたり、トリガーが書き換えたりしたものを見せる）。
+ */
+async function saveEdits() {
+  const to = target.value
+  const r = result.value
+  const info = editInfo.value
+  const table = resultTable
+  if (!to || !r || !info || !table || pending.value.size === 0 || applying.value) return
+  const edits = dbRowEdits(r, info, pending.value)
+  applying.value = true
+  try {
+    const sql = await dbUpdate(to, table, edits, false)
+    if (!(await confirmDialog(t('db.confirmUpdate', { count: edits.length }), sql))) return
+    await dbUpdate(to, table, edits, true)
+    statusMessageStore.show({ text: t('db.updated', { count: edits.length }), variant: 'success' })
+    pending.value = new Map()
+    if (selectedTable.value === table && view.value === 'rows') void loadResult()
+  } catch (e) {
+    statusMessageStore.show({ text: dbErrorText(e, to), variant: 'error' })
+  } finally {
+    applying.value = false
+  }
+}
+
+/** 「更新」。未保存の変更があれば捨ててよいかを聞いてから読み直す。 */
+async function reload() {
+  if (await confirmDiscard()) void loadResult()
 }
 
 // --- 入力した SQL（#646） ---
@@ -210,6 +316,8 @@ function setTables(list: DbTable[]) {
   if (selectedTable.value && !list.some((x) => x.name === selectedTable.value)) {
     selectedTable.value = null
     result.value = null
+    // テーブルごと消えたので、未保存の変更も宛先が無い。
+    resetEdits()
   }
 }
 
@@ -257,9 +365,11 @@ const truncatedText = computed(() => {
 const tableRef = ref<HTMLElement>()
 // 変換は結果ごとに覚える（表示を行き来するたびに最大 2,000 行を変換し直さない）。
 const rowsCsv = computed(() => (result.value ? dbResultToCsv(result.value) : null))
+// 未保存の変更は変換済みの表に重ねる（変更のたびに 2,000 行を変換し直さない）。
+const editedCsv = computed(() => (rowsCsv.value ? overlayDbEdits(rowsCsv.value, pending.value) : null))
 const sqlCsv = computed(() => (sqlResult.value ? dbResultToCsv(sqlResult.value) : null))
-const csvData = computed(() => (view.value === 'sql' ? sqlCsv.value : rowsCsv.value))
-const csvTable = useCsvTable({ container: tableRef, data: () => csvData.value })
+const csvData = computed(() => (view.value === 'sql' ? sqlCsv.value : editedCsv.value))
+const csvTable = useCsvTable({ container: tableRef, data: () => csvData.value, edit: () => cellEdit.value })
 const tableHtml = csvTable.html
 
 // 別のテーブル・別の表示に移ったら読み直し、並べ替えとページを初めに戻す（別の表の列番号で
@@ -324,9 +434,9 @@ const connectedLabel = computed(() => {
 })
 
 /** 「接続先を変える」。今の接続先で埋めたダイアログを出し、つなげたらこのタブを差し替える。 */
-function changeConnection() {
+async function changeConnection() {
   const tb = tab.value
-  if (tb) db.openDialog(tb.target, { tabId: tb.id })
+  if (tb && (await confirmDiscard(false))) db.openDialog(tb.target, { tabId: tb.id })
 }
 </script>
 
@@ -378,19 +488,19 @@ function changeConnection() {
       <section class="db-main">
         <div class="db-toolbar">
           <div class="db-views">
-            <button type="button" :class="{ active: view === 'rows' }" @click="view = 'rows'">{{ t('db.rows') }}</button>
-            <button type="button" :class="{ active: view === 'schema' }" @click="view = 'schema'">
+            <button type="button" :class="{ active: view === 'rows' }" @click="setView('rows')">{{ t('db.rows') }}</button>
+            <button type="button" :class="{ active: view === 'schema' }" @click="setView('schema')">
               {{ t('db.schema') }}
             </button>
-            <button type="button" :class="{ active: view === 'sql' }" @click="view = 'sql'">{{ t('db.sql') }}</button>
+            <button type="button" :class="{ active: view === 'sql' }" @click="setView('sql')">{{ t('db.sql') }}</button>
           </div>
           <span class="db-current">{{ view === 'sql' ? '' : (selectedTable ?? '') }}</span>
           <button
             v-if="view !== 'sql'"
             type="button"
             :title="t('common.refresh')"
-            :disabled="!selectedTable || loading"
-            @click="loadResult"
+            :disabled="!selectedTable || loading || applying"
+            @click="reload"
           >
             <RefreshCw :size="13" :stroke-width="2" />
           </button>
@@ -430,6 +540,9 @@ function changeConnection() {
             </div>
         </div>
         <div v-if="truncatedText" class="db-banner">{{ truncatedText }}</div>
+        <div v-if="view === 'rows' && result && !error && !loading" class="db-banner">
+          {{ editInfo ? t('db.editHint') : t('db.editNoKeyHint') }}
+        </div>
         <div v-if="view === 'sql' && sqlOutput?.kind === 'log' && sqlOutput.truncated" class="db-banner">
           {{ t('db.logTruncated') }}
         </div>
@@ -450,10 +563,18 @@ function changeConnection() {
           :class="{ dim: busy }"
           tabindex="-1"
           @click="csvTable.handleClick"
+          @dblclick="csvTable.handleDblClick"
           @change="csvTable.handleChange"
           @keydown="onTableKeydown"
           v-html="tableHtml"
         ></div>
+        <div v-if="view === 'rows' && pending.size" class="db-edits">
+          <span>{{ t('db.pendingEdits', { count: pending.size }) }}</span>
+          <button type="button" class="db-primary" :disabled="applying" @click="saveEdits">
+            {{ applying ? t('db.applying') : t('db.saveEdits') }}
+          </button>
+          <button type="button" :disabled="applying" @click="confirmDiscard()">{{ t('db.discardEditsButton') }}</button>
+        </div>
       </section>
     </div>
   </div>
@@ -700,5 +821,26 @@ function changeConnection() {
 .db-table.dim,
 .db-log.dim {
   opacity: 0.6;
+}
+
+/* 未保存の変更の帯（#672）。表の下に置く（表が残りの高さを使うので、帯は常に見える）。 */
+.db-edits {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+  font-size: 12px;
+}
+
+.db-edits span {
+  flex: 1;
+}
+
+.db-tab .db-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 </style>

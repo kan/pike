@@ -9,7 +9,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useTemplat
 import { useAnchoredPopup } from '../../composables/useAnchoredPopup'
 import { choiceWithOption, confirmDialog, dialogOpen, promptDialog } from '../../composables/useConfirmDialog'
 import type { CsvCellRef } from '../../composables/useCsvSelection'
-import { useCsvTable } from '../../composables/useCsvTable'
+import { type CsvCellEdit, useCsvTable } from '../../composables/useCsvTable'
 import { type EditorActions, useEditorInfo } from '../../composables/useEditorInfo'
 import { markRecentlySaved } from '../../composables/useFsWatcher'
 import { useMarkdownImages } from '../../composables/useMarkdownImages'
@@ -18,7 +18,7 @@ import { type OutlineJump, useOutlineSource } from '../../composables/useOutline
 import { usePreviewFind } from '../../composables/usePreviewFind'
 import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
-import { type CsvData, type CsvSort, parseCsv } from '../../lib/csvPreview'
+import { type CsvData, type CsvSort, parseCsv, replaceDelimitedCell } from '../../lib/csvPreview'
 import { blameField, editorBlame, hasBlame, requestBlame, setBlame } from '../../lib/editorBlame'
 import { conflictHighlight, hasConflictMarkers } from '../../lib/editorConflict'
 import { diagnosticsExtension, type EditorDiagnostic, setDiagnostics } from '../../lib/editorDiagnostics'
@@ -475,8 +475,40 @@ const csvTable = useCsvTable({
   active: () => isCsv.value,
   partial: () => (hasMore.value ? { limitMb: settingsStore.editorMaxFileSizeMb, loading: loadingMore.value } : null),
   onLoadMore: () => void loadMore(false),
+  // 読み取り専用（部分読み込みを含む）のタブでは編集させない。呼ばれるのはダブルクリックのときだけ。
+  edit: () => (isCsv.value && !isReadOnlyTab.value ? csvCellEdit : null),
 })
 const { sort: csvSort, setSort: setCsvSort, selection: csvSelection } = csvTable
+
+/**
+ * CSV のセルの編集（#672）。**確定したら本文のその行を書き換える**（保存はエディタの保存と同じ。
+ * 未保存の印も undo もエディタのものがそのまま効く）。書き換えるのはそのセルだけで、ほかのセルの
+ * 綴りは残す（`replaceDelimitedCell`）。改行は入れさせない（表は本文を 1 行ずつ読むので、
+ * 引用符の中の改行は次に読んだときに行を割る）。
+ */
+const csvCellEdit: CsvCellEdit = {
+  multiline: false,
+  canEdit: (row) => 'line' in row,
+  commit: (row, col, value) => {
+    const data = csvData.value
+    if (!editorView || !data || !('line' in row)) return
+    const doc = editorView.state.doc
+    // CodeMirror の行は改行（`\r\n` も）を含まない。
+    const line = row.at <= doc.lines ? doc.line(row.at) : null
+    // 表を読んだあとで本文が変わっていたら（表の読み直しは打鍵が止まるのを待つ）、別の行を書かない。
+    // ただし、ここで書いたばかりの行は表がまだ古いので、書いた中身とも比べる（同じ行の別のセルを続けて
+    // 書き換えたとき）。
+    if (!line || (line.text !== row.line && line.text !== csvWrittenLines.get(row.at))) {
+      statusMessageStore.show({ text: t('csv.editStale'), variant: 'error' })
+      return
+    }
+    const insert = replaceDelimitedCell(line.text, data.delimiter, col, value ?? '')
+    editorView.dispatch({ changes: { from: line.from, to: line.to, insert }, userEvent: 'input' })
+    csvWrittenLines.set(row.at, insert)
+  },
+}
+/** セルの編集で最後に書いた行の中身（行番号 → 中身。`csvCellEdit` の古さの判定）。 */
+const csvWrittenLines = new Map<number, string>()
 const findBar = useTemplateRef<{ focus: () => void }>('findBar')
 
 function openPreviewFind() {
@@ -1959,7 +1991,25 @@ function onGlobalKeyDown(e: KeyboardEvent) {
  * が持つ**。ここで `preventDefault` すると、あちらは表の選択を優先して何もしない。
  */
 function onPreviewKeydown(e: KeyboardEvent) {
-  if (isCsv.value) csvTable.handleKeydown(e, copyCsvSelection)
+  if (!isCsv.value) return
+  // セルの編集（#672）は本文を書き換えるので、表にフォーカスがあっても保存と undo / redo を本文へ回す
+  // （CodeMirror のキーマップは本文にフォーカスがあるときしか効かない）。セルの入力欄は `body` に
+  // 置いてあり、ここへは届かない。
+  if (editorView && !isReadOnlyTab.value) {
+    const run = matchChord(e, 'Mod+S')
+      ? () => void save()
+      : matchChord(e, 'Mod+Z')
+        ? () => undo(editorView as EditorView)
+        : matchChord(e, 'Mod+Shift+Z') || matchChord(e, 'Mod+Y')
+          ? () => redo(editorView as EditorView)
+          : null
+    if (run) {
+      e.preventDefault()
+      run()
+      return
+    }
+  }
+  csvTable.handleKeydown(e, copyCsvSelection)
 }
 
 /** 列・行の選択をコピーしてステータスバーに出す。 */
@@ -2738,6 +2788,7 @@ onUnmounted(() => {
         @click="onPreviewClick"
         @keydown="onPreviewKeydown"
         @contextmenu="onPreviewContextMenu"
+        @dblclick="csvTable.handleDblClick"
         @change="csvTable.handleChange"
       ></div>
       <div
