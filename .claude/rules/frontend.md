@@ -175,7 +175,9 @@ GitHub などのページは、そこで作業を続けるために開くもの�
 - `window.confirm()` は WebView のオリジン URL がタイトルに表示されるため使わない
 - `src/composables/useConfirmDialog.ts` が `confirmDialog(msg): Promise<boolean>` を提供
 - **チェックボックスを 1 つ添えたいときは `confirmWithOption(msg, label): Promise<{ ok, checked }>`**（#286 の「今後は確認しない」）。文言が空ならチェックボックスは出ないので、`confirmDialog` はこれに委譲した薄い包みで、起動の手順は 1 箇所にある。**`confirmDialog` の戻り値は真偽値のまま変えないこと**（呼び出しが 20 箇所以上あり、どれもチェックの状態を要らない）
-- ダイアログの状態はモジュール単位のシングルトン。**モードごとにしか使わないフィールド（`inputValue` / `optionLabel`）の後始末は `dismiss()` に置く**。ここが「次のダイアログを開く直前に前の状態を捨てる」唯一の場所で、開く側の関数それぞれに書くと、消し忘れたフィールドが無関係なダイアログに出る
+- **長い本文（SQL など）を見せるときは 2 つ目の引数 `detail` に渡す**（`confirmDialog(msg, detail)`。等幅・空白を畳まない・
+  縦横にスクロールする枠に出る。#672 のセルの編集の `UPDATE`）。文面（`msg`）に混ぜるとボタンが画面の外へ押し出される
+- ダイアログの状態はモジュール単位のシングルトン。**モードごとにしか使わないフィールド（`inputValue` / `optionLabel` / `detail`）の後始末は `dismiss()` に置く**。ここが「次のダイアログを開く直前に前の状態を捨てる」唯一の場所で、開く側の関数それぞれに書くと、消し忘れたフィールドが無関係なダイアログに出る
 - `src/components/ConfirmDialog.vue` を `App.vue` に配置（Teleport で body 直下に描画）
 - Enter で OK、Escape / オーバーレイクリックでキャンセル
 

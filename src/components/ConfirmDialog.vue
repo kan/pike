@@ -14,6 +14,7 @@ const {
   inputMasked,
   optionLabel,
   optionChecked,
+  detail,
   choices,
   respond,
   choose,
@@ -40,6 +41,7 @@ function onKeydown(e: KeyboardEvent) {
     <div v-if="visible" class="overlay ui-zoom" @click.self="respond(mode === 'info' ? true : false)" @keydown="onKeydown">
       <div class="dialog popup-surface">
         <p class="dialog-message selectable">{{ message }}</p>
+        <pre v-if="detail" class="dialog-detail selectable">{{ detail }}</pre>
         <input
           v-if="mode === 'prompt'"
           ref="inputEl"
@@ -103,6 +105,23 @@ function onKeydown(e: KeyboardEvent) {
   /* メッセージ側が段落を分けていることがある（URL 取得の同意は、後半が「断る理由」
      そのもの）。HTML は改行を潰すので、ここで残す。空白は従来どおり畳まれる。 */
   white-space: pre-line;
+}
+
+/* 等幅で空白を畳まない詳細（#672 の `UPDATE` の一覧）。長くてもボタンが画面の外へ出ないよう、
+   ここだけをスクロールさせる。 */
+.dialog-detail {
+  margin: -8px 0 16px 0;
+  padding: 8px;
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
 }
 
 /* 入力欄とボタンの見た目は `theme.css` の `.dialog-input` / `.dialog-btn`。 */

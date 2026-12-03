@@ -9,6 +9,8 @@ import type {
   DbExec,
   DbProbe,
   DbResult,
+  DbRowEdit,
+  DbRows,
   DbTarget,
   RedisKey,
   RedisKeyList,
@@ -1455,9 +1457,20 @@ export async function dbSchema(target: DbTarget, table: string): Promise<DbResul
   return invoke<DbResult>('db_schema', { target, table })
 }
 
-/** テーブルの先頭の行（上限は Rust の `ROW_LIMIT`。切ったら `truncated`）。 */
-export async function dbRows(target: DbTarget, table: string): Promise<DbResult> {
-  return invoke<DbResult>('db_rows', { target, table })
+/**
+ * テーブルの先頭の行（上限は Rust の `ROW_LIMIT`。切ったら `truncated`）と、書き換えられるか
+ * （#672。主キーの無いテーブルは `edit` が null）。
+ */
+export async function dbRows(target: DbTarget, table: string): Promise<DbRows> {
+  return invoke<DbRows>('db_rows', { target, table })
+}
+
+/**
+ * セルの変更を流す（#672）。`apply` が偽なら流さずに `UPDATE` 文を返す（確かめの画面に出す）。
+ * 真なら 1 つのトランザクションで流す。当たる行がちょうど 1 つでなければ全部を取り消して失敗で返る。
+ */
+export async function dbUpdate(target: DbTarget, table: string, edits: DbRowEdit[], apply: boolean): Promise<string> {
+  return invoke<string>('db_update', { target, table, edits, apply })
 }
 
 /** テーブル全体を `path`（ホストのパス）へ書き出し、書いた行数を返す。 */

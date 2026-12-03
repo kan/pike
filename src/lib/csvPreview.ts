@@ -18,7 +18,7 @@
  */
 import { t } from '../i18n'
 import { displayWidth } from './displayWidth'
-import { escapeHtml, splitDelimited } from './text'
+import { escapeHtml, quoteDelimitedCell, splitDelimited } from './text'
 
 /**
  * 1 ページの表示件数の選択肢（設定 `csvPageSize`。検証は設定ストアがこれを読んで行う）。
@@ -38,12 +38,50 @@ export const CSV_PAGE_SIZE_DEFAULT = 1000
 export type CsvRow = {
   /** ファイルの中での行番号（見出しを除いて 1 から）。並べ替えても変わらない。 */
   num: number
-} & ({ /** セルに分ける前の 1 行。 */ line: string } | { cells: (string | null)[] })
+} & (
+  | {
+      /** セルに分ける前の 1 行。 */
+      line: string
+      /** 本文の中の行番号（1 から。空の行も数える）。セルの編集（#672）で書き戻す先。 */
+      at: number
+    }
+  | { cells: (string | null)[] }
+)
 
 export interface CsvData {
   headers: string[]
   rows: CsvRow[]
   delimiter: string
+  /** 書き換えて未保存のセル（`csvCellKey`。DB ビューワの編集、#672）。描くときに印を付ける。 */
+  edited?: ReadonlySet<string>
+}
+
+/** セルの鍵（`CsvData.edited`）。行は `CsvRow.num`、列は `#` 列を数えない 0 始まり。 */
+export function csvCellKey(num: number, col: number): string {
+  return `${num}:${col}`
+}
+
+/** `csvCellKey` の逆。 */
+export function parseCsvCellKey(key: string): { num: number; col: number } {
+  const [num, col] = key.split(':').map(Number)
+  return { num, col }
+}
+
+/**
+ * 1 行の `col` 番目のセルだけを `value` に書き換えた行を返す（CSV のセルの編集、#672）。
+ *
+ * **ほかのセルは元の綴りのまま残す**（引用符で囲んであったセルも囲んだまま）。分けてから組み直すと、
+ * 要らない引用符が外れたり付いたりして、触っていないセルまで差分に出る。新しい値は区切り・引用符・
+ * 改行を含むときだけ `"` で囲み、中の `"` を二重化する（`splitDelimited` が読み戻せる形）。
+ * 行のセルが足りなければ、空のセルを足して届かせる。
+ */
+export function replaceDelimitedCell(line: string, delimiter: string, col: number, value: string): string {
+  const bounds: [number, number][] = []
+  splitDelimited(line, delimiter, bounds)
+  const cell = quoteDelimitedCell(value, delimiter)
+  if (col >= bounds.length) return line + delimiter.repeat(col - bounds.length + 1) + cell
+  const [from, to] = bounds[col]
+  return line.slice(0, from) + cell + line.slice(to)
 }
 
 export interface CsvSort {
@@ -59,13 +97,15 @@ export interface CsvSort {
 export function parseCsv(lines: Iterable<string>, delimiter: string): CsvData {
   let headers: string[] | null = null
   const rows: CsvRow[] = []
+  let at = 0
   for (const raw of lines) {
+    at++
     // CodeMirror は改行を `\n` にそろえて持つが、文字列から渡されたときのために `\r` も落とす。
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
     if (line.length === 0) continue
     // RFC 4180 の引用符の扱いは `lib/text.ts` と共有する（rst の `csv-table` も同じ規則）。
     if (headers === null) headers = splitDelimited(line, delimiter)
-    else rows.push({ num: rows.length + 1, line })
+    else rows.push({ num: rows.length + 1, line, at })
   }
   return { headers: headers ?? [], rows, delimiter }
 }
@@ -171,11 +211,14 @@ export function renderCsvPage(
     html += `<th><span class="csv-th-label">${escapeHtml(h)}</span><button type="button" class="csv-sort" data-csv-sort="${i}" data-dir="${dir}" title="${title}"></button></th>`
   })
   html += '</tr></thead><tbody>'
+  const edited = data.edited?.size ? data.edited : null
   for (const row of rows.slice(bounds.offset, bounds.offset + bounds.pageSize)) {
     html += `<tr><td class="csv-row-num">${row.num}</td>`
-    for (const c of cellsOf(row, data.delimiter)) {
-      html += c === null ? '<td class="csv-null"></td>' : `<td>${escapeHtml(c)}</td>`
-    }
+    cellsOf(row, data.delimiter).forEach((c, i) => {
+      const mark = edited?.has(csvCellKey(row.num, i)) ? ' csv-edited' : ''
+      const cls = (c === null ? 'csv-null' : '') + mark
+      html += `<td${cls ? ` class="${cls.trim()}"` : ''}>${c === null ? '' : escapeHtml(c)}</td>`
+    })
     html += '</tr>'
   }
   html += '</tbody></table>'

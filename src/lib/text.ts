@@ -72,14 +72,23 @@ export function findRanges(text: string, query: string, caseSensitive: boolean, 
  * 規則（引用符で囲み、中の引用符は 2 つ重ねる）で包む。
  */
 export function joinTsv(rows: string[][]): string {
-  const cell = (s: string) => (/[\t\r\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s)
-  return rows.map((r) => r.map(cell).join('\t')).join('\n')
+  return rows.map((r) => r.map((s) => quoteDelimitedCell(s, '\t')).join('\t')).join('\n')
 }
 
-export function splitDelimited(line: string, delimiter: string): string[] {
+/** 区切り・改行・引用符を含むセルだけを引用符で囲み、中の引用符を 2 つ重ねる（`splitDelimited` が読み戻せる形）。 */
+export function quoteDelimitedCell(s: string, delimiter: string): string {
+  return /[\r\n"]/.test(s) || s.includes(delimiter) ? `"${s.replaceAll('"', '""')}"` : s
+}
+
+/**
+ * 区切りの 1 行をセルに分ける（RFC 4180 の引用符）。`ranges` を渡すと、各セルの元の綴りの範囲
+ * （`[from, to)`）もそこへ積む（`replaceDelimitedCell` が境目を同じ規則で読むため）。
+ */
+export function splitDelimited(line: string, delimiter: string, ranges?: [number, number][]): string[] {
   const cells: string[] = []
   let cur = ''
   let quoted = false
+  let start = 0
   for (let i = 0; i < line.length; i++) {
     const c = line[i]
     if (quoted) {
@@ -94,9 +103,12 @@ export function splitDelimited(line: string, delimiter: string): string[] {
     if (c === '"') quoted = true
     else if (c === delimiter) {
       cells.push(cur)
+      ranges?.push([start, i])
+      start = i + 1
       cur = ''
     } else cur += c
   }
   cells.push(cur)
+  ranges?.push([start, line.length])
   return cells
 }

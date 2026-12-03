@@ -30,7 +30,8 @@ use bollard::query_parameters::InspectContainerOptions;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sql::{
-    Cell, ConnArgs, DumpFormat, Engine, LOG_MAX_BYTES, OutputMode, RecordReader, SqlInput, UserSql,
+    Cell, ConnArgs, DumpFormat, Engine, LOG_MAX_BYTES, OutputMode, RecordReader, RowEdit, SqlInput,
+    UserSql,
 };
 use std::io::{Read, Write};
 use std::process::Stdio;
@@ -78,6 +79,17 @@ const PSQL_NO_RESTRICT: &str = "db-psql-no-restrict";
 
 /// コンテナに `sh` が無く、入力した SQL を流し込めなかったときのエラー（`run_container`）。
 const CONTAINER_SH_NOT_FOUND: &str = "db-container-sh-not-found";
+/// 値の書き換え（#672）で、主キーが無い・キーの列が主キーと合わない。
+const EDIT_NO_KEY: &str = "db-edit-no-key";
+/// 値の書き換えで、書き換える列が無い。
+const EDIT_EMPTY: &str = "db-edit-empty";
+/// 値の書き換えで、書けない列（無い・主キー・バイナリなど）を書こうとした。後ろに列名が付く。
+const EDIT_BAD_COLUMN: &str = "db-edit-bad-column:";
+/// 値の書き換えで、主キーに当たる行がちょうど 1 つではなかった（全部を取り消した）。
+const EDIT_ROW_MISMATCH: &str = "db-edit-row-mismatch";
+/// 値の書き換えが待ちの上限を超えた。コンテナの中のクライアントは待つのをやめたあとも動き続ける
+/// ことがあるので、書けたかどうかは分からない（失敗とは言わない）。
+const EDIT_TIMEOUT: &str = "db-edit-timeout";
 
 /// `s` を `max` バイト以下の塊に分ける（文字の途中では切らない）。
 fn split_at_char_boundaries(s: &str, max: usize) -> Vec<&str> {
@@ -702,15 +714,22 @@ impl Session {
     /// 列名（スキーマの 1 列目）。**MySQL は行が 0 件だと `--batch` が見出しも出さない**ので、
     /// 空のテーブルの見出しはここから補う。PostgreSQL の `COPY ... HEADER` は常に見出しを出す。
     async fn column_names(&mut self, table: &str) -> Result<Vec<String>, String> {
-        let schema = self
-            .query(&sql::schema_sql(self.engine, table), None)
-            .await?;
-        Ok(schema
-            .rows
-            .into_iter()
-            .filter_map(|r| r.into_iter().next().flatten())
-            .collect())
+        Ok(schema_column_names(&self.schema(table).await?))
     }
+
+    /// テーブルのスキーマ（`sql::schema_sql`。1 行が 1 列）。
+    async fn schema(&mut self, table: &str) -> Result<DbResult, String> {
+        self.query(&sql::schema_sql(self.engine, table), None).await
+    }
+}
+
+/// スキーマの結果（`sql::schema_sql`）の 1 列目の列名。
+fn schema_column_names(schema: &DbResult) -> Vec<String> {
+    schema
+        .rows
+        .iter()
+        .filter_map(|r| r.first().cloned().flatten())
+        .collect()
 }
 
 async fn container_env(docker: &Docker, container_id: &str) -> Result<Vec<String>, String> {
@@ -1004,18 +1023,83 @@ pub async fn db_schema(
 ) -> Result<DbResult, String> {
     let mut session = Session::open(&state, &target).await?;
     session.ensure_table(&table).await?;
-    session
-        .query(&sql::schema_sql(target.engine, &table), None)
-        .await
+    session.schema(&table).await
 }
 
-/// テーブルの先頭 `ROW_LIMIT` 行。1 行多く取って、切ったかを `truncated` で返す。
+/// レコードの表で値を書き換えられるか（#672）。主キーの無いテーブル（ビューも）は None。
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditInfo {
+    /// 主キーの列（行を指すのに使う。書き換えはできない）。
+    key: Vec<String>,
+    /// 書き換えられない列（主キー・バイナリ・ビット・空間データ・生成列）。
+    readonly: Vec<String>,
+    /// NULL を入れられない列（「NULL にする」を出さない）。
+    not_null: Vec<String>,
+    /// 表示で切る長さ（`CELL_MAX_CHARS`）。**これより長く見える値は切ったもの**なので、フロントは
+    /// その値のセルを編集させず、その値をキーに持つ行も編集させない。
+    cell_max_chars: usize,
+}
+
+/// レコード（`db_rows`）。表と、書き換えられるか。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRows {
+    #[serde(flatten)]
+    result: DbResult,
+    edit: Option<EditInfo>,
+}
+
+/// スキーマ（`sql::schema_sql` の結果。列名・型・NULL 可否・既定値・キー・補足）から、書き換えの可否を読む。
+fn edit_info(schema: &DbResult) -> Option<EditInfo> {
+    let mut key = Vec::new();
+    let mut readonly = Vec::new();
+    let mut not_null = Vec::new();
+    for row in &schema.rows {
+        let field = |i: usize| row.get(i).cloned().flatten().unwrap_or_default();
+        let name = field(0);
+        if name.is_empty() {
+            continue;
+        }
+        let ty = field(1).to_ascii_lowercase();
+        let extra = field(5).to_ascii_uppercase();
+        // MySQL は `PRI`、PostgreSQL は制約を `PRI,UNI` のように並べる（`schema_sql`）。
+        let is_key = field(4).split(',').any(|k| k.trim() == "PRI");
+        // バイナリ（`blob` / `binary` / `bytea`）は表示が元のバイトに戻らないので、書くと値が変わる。
+        let binary = ["blob", "binary", "bytea"].iter().any(|b| ty.contains(b));
+        let spatial = ["geometry", "point", "linestring", "polygon"]
+            .iter()
+            .any(|b| ty.contains(b));
+        let bit = ty.starts_with("bit(") || ty == "bit";
+        // 生成列（MySQL の `extra` の `... GENERATED`、PostgreSQL は `schema_sql` が `GENERATED` と書く）と、
+        // PostgreSQL の `GENERATED ALWAYS AS IDENTITY`（`identity always`。`UPDATE` で値を入れられない）。
+        let generated = extra.contains("GENERATED") || extra == "IDENTITY ALWAYS";
+        if field(2).eq_ignore_ascii_case("NO") {
+            not_null.push(name.clone());
+        }
+        if is_key {
+            key.push(name.clone());
+        }
+        if is_key || binary || spatial || bit || generated {
+            readonly.push(name);
+        }
+    }
+    (!key.is_empty()).then_some(EditInfo {
+        key,
+        readonly,
+        not_null,
+        cell_max_chars: CELL_MAX_CHARS,
+    })
+}
+
+/// テーブルの先頭 `ROW_LIMIT` 行。1 行多く取って、切ったかを `truncated` で返す。書き換えの可否
+/// （`EditInfo`）はスキーマから読んで添える。
 #[tauri::command]
 pub async fn db_rows(
     target: DbTarget,
     table: String,
     state: State<'_, DockerState>,
-) -> Result<DbResult, String> {
+) -> Result<DbRows, String> {
     let mut session = Session::open(&state, &target).await?;
     let schema = session.ensure_table(&table).await?;
     let sql = sql::rows_sql(
@@ -1025,10 +1109,99 @@ pub async fn db_rows(
         Some(ROW_LIMIT + 1),
     );
     let mut result = session.query(&sql, Some(ROW_LIMIT)).await?;
+    let columns = session.schema(&table).await?;
     if result.columns.is_empty() {
-        result.columns = session.column_names(&table).await?;
+        // 行が 0 件の MySQL は見出しも出さない（`Session::column_names`）。
+        result.columns = schema_column_names(&columns);
     }
-    Ok(result)
+    Ok(DbRows {
+        result,
+        edit: edit_info(&columns),
+    })
+}
+
+/// 値の書き換えを確かめる・流す（#672）。`apply` が偽なら流さずに `UPDATE` 文を返す（確かめの画面に
+/// 出す）。真なら 1 つのトランザクションで流し、同じ文を返す。
+///
+/// **受けるのはテーブル名と列名と値だけで、SQL はここで組む**（`sql::update_script`）。テーブルは一覧に
+/// 有るもの、列はスキーマに有るものだけを受け、キーの列はスキーマの主キーとちょうど一致しなければ断る
+/// （主キーで指せば当たる行は高々 1 つ）。主キーと書き換えられない列（`EditInfo::readonly`）は書かせない。
+/// 当たる行がちょうど 1 つでなければ、全部を取り消して `db-edit-row-mismatch` を返す。
+#[tauri::command]
+pub async fn db_update(
+    target: DbTarget,
+    table: String,
+    edits: Vec<RowEdit>,
+    apply: bool,
+    state: State<'_, DockerState>,
+) -> Result<String, String> {
+    let engine = target.engine;
+    let mut session = Session::open(&state, &target).await?;
+    let schema = session.ensure_table(&table).await?;
+    let columns = session.schema(&table).await?;
+    let info = edit_info(&columns).ok_or_else(|| EDIT_NO_KEY.to_owned())?;
+    check_edits(&columns, &info, &edits)?;
+    let ident = sql::table_ident(engine, schema.as_deref(), &table);
+    let preview = edits
+        .iter()
+        .map(|e| format!("{};", sql::update_statement(engine, &ident, e)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !apply {
+        return Ok(preview);
+    }
+    let script = sql::update_script(engine, &ident, &edits);
+    let (_, outcome) = session
+        .run_mode(
+            &script,
+            true,
+            OutputMode::Log,
+            EXEC_TIMEOUT,
+            LogSink::default(),
+        )
+        .await
+        .map_err(|e| {
+            // 待ちの上限（`wait_with_timeout` / `exec_drain` の `... timed out after Ns`）。
+            if e.contains("timed out after") {
+                EDIT_TIMEOUT.to_owned()
+            } else {
+                e
+            }
+        })?;
+    match outcome {
+        Ok(_) => Ok(preview),
+        Err(e) if sql::restrict_unsupported(engine, &e) => Err(PSQL_NO_RESTRICT.to_owned()),
+        Err(e) if sql::row_check_failed(&e) => Err(EDIT_ROW_MISMATCH.to_owned()),
+        Err(e) => Err(sql::tidy_error(&e)),
+    }
+}
+
+/// 変更の形を確かめる（`db_update`）。列はスキーマに有るもの、キーは主キーとちょうど同じ列。
+fn check_edits(columns: &DbResult, info: &EditInfo, edits: &[RowEdit]) -> Result<(), String> {
+    if edits.is_empty() || edits.iter().any(|e| e.set.is_empty()) {
+        return Err(EDIT_EMPTY.to_owned());
+    }
+    let known = schema_column_names(columns);
+    let mut key_cols = info.key.clone();
+    key_cols.sort();
+    for edit in edits {
+        let mut given: Vec<String> = edit.key.iter().map(|k| k.column.clone()).collect();
+        given.sort();
+        if given != key_cols || edit.key.iter().any(|k| k.value.is_none()) {
+            return Err(EDIT_NO_KEY.to_owned());
+        }
+        let mut seen = Vec::new();
+        for c in &edit.set {
+            if !known.contains(&c.column)
+                || info.readonly.contains(&c.column)
+                || seen.contains(&&c.column)
+            {
+                return Err(format!("{EDIT_BAD_COLUMN}{}", c.column));
+            }
+            seen.push(&c.column);
+        }
+    }
+    Ok(())
 }
 
 /// テーブル全体を `path` へ書き出し、書いた行数（見出しを除く）を返す。**出力はフロントを
@@ -1203,6 +1376,84 @@ mod tests {
 
     fn env(vars: &[&str]) -> Vec<String> {
         vars.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// スキーマの結果（列名・型・NULL 可否・既定値・キー・補足）。
+    fn schema(rows: &[[&str; 6]]) -> DbResult {
+        DbResult {
+            columns: Vec::new(),
+            rows: rows
+                .iter()
+                .map(|r| r.iter().map(|c| Some((*c).to_owned())).collect())
+                .collect(),
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn edit_info_reads_the_primary_key_and_readonly_columns() {
+        let s = schema(&[
+            ["id", "int", "NO", "", "PRI", "auto_increment"],
+            ["name", "varchar(20)", "YES", "", "", ""],
+            ["data", "longblob", "YES", "", "", ""],
+            ["flags", "bit(8)", "YES", "", "", ""],
+            ["full", "varchar(40)", "YES", "", "", "VIRTUAL GENERATED"],
+            ["code", "text", "NO", "", "PRI,UNI", ""],
+            // PostgreSQL の生成列と `GENERATED ALWAYS AS IDENTITY`（`schema_sql` の書き方）。
+            ["twice", "integer", "YES", "", "", "GENERATED"],
+            ["seq", "integer", "NO", "", "", "identity always"],
+            ["seq_d", "integer", "NO", "", "", "identity"],
+        ]);
+        let info = edit_info(&s).unwrap();
+        assert_eq!(info.key, ["id", "code"]);
+        assert_eq!(
+            info.readonly,
+            ["id", "data", "flags", "full", "code", "twice", "seq"]
+        );
+        assert_eq!(info.not_null, ["id", "code", "seq", "seq_d"]);
+        // 主キーが無ければ書き換えられない（ビューも）。
+        assert_eq!(edit_info(&schema(&[["v", "int", "YES", "", "", ""]])), None);
+    }
+
+    #[test]
+    fn check_edits_rejects_keys_and_columns_that_do_not_fit() {
+        let s = schema(&[
+            ["id", "int", "NO", "", "PRI", ""],
+            ["name", "text", "YES", "", "", ""],
+        ]);
+        let info = edit_info(&s).unwrap();
+        let cv = |c: &str, v: Option<&str>| sql::ColumnValue {
+            column: c.to_owned(),
+            value: v.map(str::to_owned),
+        };
+        let edit = |key: Vec<sql::ColumnValue>, set: Vec<sql::ColumnValue>| RowEdit { key, set };
+        let ok = edit(vec![cv("id", Some("1"))], vec![cv("name", None)]);
+        assert_eq!(check_edits(&s, &info, &[ok]), Ok(()));
+        // キーが主キーと違う・NULL。
+        let wrong_key = edit(vec![cv("name", Some("a"))], vec![cv("name", Some("b"))]);
+        assert_eq!(
+            check_edits(&s, &info, &[wrong_key]),
+            Err(EDIT_NO_KEY.to_owned())
+        );
+        let null_key = edit(vec![cv("id", None)], vec![cv("name", Some("b"))]);
+        assert_eq!(
+            check_edits(&s, &info, &[null_key]),
+            Err(EDIT_NO_KEY.to_owned())
+        );
+        // 主キー・無い列・同じ列を 2 回は書かせない。
+        for set in [
+            vec![cv("id", Some("2"))],
+            vec![cv("nope", Some("x"))],
+            vec![cv("name", Some("x")), cv("name", Some("y"))],
+        ] {
+            let e = edit(vec![cv("id", Some("1"))], set);
+            assert!(
+                check_edits(&s, &info, &[e])
+                    .unwrap_err()
+                    .starts_with(EDIT_BAD_COLUMN)
+            );
+        }
+        assert_eq!(check_edits(&s, &info, &[]), Err(EDIT_EMPTY.to_owned()));
     }
 
     #[test]

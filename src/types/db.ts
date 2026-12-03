@@ -33,6 +33,35 @@ export interface DbResult {
   truncated: boolean
 }
 
+/** レコードの表で値を書き換えられるか（#672、Rust の `EditInfo`）。主キーの無いテーブルでは来ない。 */
+export interface DbEditInfo {
+  /** 主キーの列（行を指す。書き換えはできない）。 */
+  key: string[]
+  /** 書き換えられない列（主キー・バイナリ・ビット・空間データ・生成列）。 */
+  readonly: string[]
+  /** NULL を入れられない列。 */
+  notNull: string[]
+  /** 表示で切る長さ。これより長く見える値は切ったものなので、編集させない。 */
+  cellMaxChars: number
+}
+
+/** レコード（`db_rows`）。 */
+export interface DbRows extends DbResult {
+  edit: DbEditInfo | null
+}
+
+/** 列と値（`null` は NULL）。 */
+export interface DbColumnValue {
+  column: string
+  value: string | null
+}
+
+/** 1 行ぶんの変更（`db_update`）。`key` は主キーの元の値、`set` は新しい値。 */
+export interface DbRowEdit {
+  key: DbColumnValue[]
+  set: DbColumnValue[]
+}
+
 export interface DbTable {
   name: string
   /** `BASE TABLE` / `VIEW` など（information_schema の `table_type`）。 */

@@ -6,9 +6,20 @@
  */
 
 import { t } from '../i18n'
-import type { DbDumpFormat, DbEngine, DbProbe, DbResult, DbTable, DbTarget, DbVia, SqlEngine } from '../types/db'
+import type {
+  DbDumpFormat,
+  DbEditInfo,
+  DbEngine,
+  DbProbe,
+  DbResult,
+  DbRowEdit,
+  DbTable,
+  DbTarget,
+  DbVia,
+  SqlEngine,
+} from '../types/db'
 import { type ShellType, shellFromId, shellId, shellProfileLabel } from '../types/tab'
-import type { CsvData } from './csvPreview'
+import { type CsvData, parseCsvCellKey } from './csvPreview'
 
 /**
  * イメージ名から DB の種類を当てる。見るのはリポジトリ名の最後の部分（`library/mysql:8` なら
@@ -38,6 +49,75 @@ export function dbResultToCsv(result: DbResult): CsvData {
     rows: result.rows.map((cells, i) => ({ num: i + 1, cells })),
     delimiter: '\t',
   }
+}
+
+/** 未保存のセルの変更（#672）。鍵は `csvCellKey(行番号, 列)`、値は新しい値（`null` は NULL）。 */
+export type DbPendingEdits = ReadonlyMap<string, string | null>
+
+/** 表示で切った値か（Rust の `clip_cell` は `cellMaxChars` 文字に `…` を足す）。 */
+function clipped(value: string | null, info: DbEditInfo): boolean {
+  return value !== null && [...value].length > info.cellMaxChars
+}
+
+/**
+ * そのセルを書き換えられるか（#672）。書き換えられない列（主キー・バイナリなど）と、表示で切った値は
+ * 書かせない（切った値を元に戻せないので、書くと値が変わる）。**行を指す主キーの値も切れておらず、
+ * NULL でないこと**（主キーで 1 行を指せない）。`rowIndex` は結果の行の位置（`CsvRow.num` - 1）。
+ */
+export function canEditDbCell(result: DbResult, info: DbEditInfo, rowIndex: number, col: number): boolean {
+  const column = result.columns[col]
+  const row = result.rows[rowIndex]
+  if (column === undefined || !row || info.readonly.includes(column) || clipped(row[col] ?? null, info)) return false
+  return info.key.every((k) => {
+    const v = row[result.columns.indexOf(k)]
+    return v !== undefined && v !== null && !clipped(v, info)
+  })
+}
+
+/**
+ * 未保存の変更を行ごとの `UPDATE` の材料にまとめる（`db_update` に渡す）。並びは表の行の順で、
+ * 1 つの行の中は列の順。
+ */
+export function dbRowEdits(result: DbResult, info: DbEditInfo, pending: DbPendingEdits): DbRowEdit[] {
+  return [...pendingByRow(pending).entries()]
+    .sort(([a], [b]) => a - b)
+    .flatMap(([num, cells]) => {
+      const row = result.rows[num - 1]
+      if (!row) return []
+      return [
+        {
+          key: info.key.map((k) => ({ column: k, value: row[result.columns.indexOf(k)] ?? null })),
+          set: cells.sort((a, b) => a.col - b.col).map((c) => ({ column: result.columns[c.col], value: c.value })),
+        },
+      ]
+    })
+}
+
+/** 結果に未保存の変更を重ねた表（変えたセルに印を付ける）。変更が無ければ元の表をそのまま返す。 */
+export function overlayDbEdits(base: CsvData, pending: DbPendingEdits): CsvData {
+  if (pending.size === 0) return base
+  // `dbResultToCsv` の行は `num` が位置 + 1 なので、変えた行だけを写して差し替える。
+  const rows = base.rows.slice()
+  for (const [num, edits] of pendingByRow(pending)) {
+    const row = rows[num - 1]
+    if (!row || !('cells' in row)) continue
+    const cells = [...row.cells]
+    for (const { col, value } of edits) cells[col] = value
+    rows[num - 1] = { num, cells }
+  }
+  return { ...base, rows, edited: new Set(pending.keys()) }
+}
+
+/** 変更を行ごとにまとめる（`dbRowEdits` / `overlayDbEdits`）。 */
+function pendingByRow(pending: DbPendingEdits): Map<number, { col: number; value: string | null }[]> {
+  const byRow = new Map<number, { col: number; value: string | null }[]>()
+  for (const [key, value] of pending) {
+    const { num, col } = parseCsvCellKey(key)
+    const list = byRow.get(num) ?? []
+    list.push({ col, value })
+    byRow.set(num, list)
+  }
+  return byRow
 }
 
 /**
@@ -437,6 +517,21 @@ const REDIS_CLI_NO_JSON = 'db-redis-cli-no-json'
 /** Redis の DB 番号が数でないとき（`db::redis::REDIS_BAD_DATABASE`。後ろに入れた値が付く）。 */
 const REDIS_BAD_DATABASE = 'db-redis-bad-database:'
 
+/** セルの書き換え（#672）で、主キーが無い・合わない（`db::EDIT_NO_KEY`）。 */
+const EDIT_NO_KEY = 'db-edit-no-key'
+
+/** セルの書き換えで、変更が空（`db::EDIT_EMPTY`）。 */
+const EDIT_EMPTY = 'db-edit-empty'
+
+/** セルの書き換えで、書けない列を書こうとした（`db::EDIT_BAD_COLUMN`。後ろに列名）。 */
+const EDIT_BAD_COLUMN = 'db-edit-bad-column:'
+
+/** セルの書き換えで、当たる行がちょうど 1 つではなかった（`db::EDIT_ROW_MISMATCH`。全部を取り消した）。 */
+const EDIT_ROW_MISMATCH = 'db-edit-row-mismatch'
+
+/** セルの書き換えが待ちの上限を超えた（`db::EDIT_TIMEOUT`。書けたかは分からない）。 */
+const EDIT_TIMEOUT = 'db-edit-timeout'
+
 /**
  * 入力した SQL を、1 文も実行しないまま終えたか（クライアントのコマンド・長すぎる SQL・空の SQL・
  * 古い psql・コンテナに `sh` が無い）。それならテーブルの一覧は変わっていないので、読み直さなくてよい。
@@ -466,6 +561,11 @@ export function dbErrorText(error: unknown, target: DbTarget): string {
   if (s === SQL_EMPTY) return t('db.sqlEmpty')
   if (s === REDIS_CLI_NO_JSON) return t('db.redisCliNoJson')
   if (s.startsWith(REDIS_BAD_DATABASE)) return t('db.redisBadDatabase', { value: s.slice(REDIS_BAD_DATABASE.length) })
+  if (s === EDIT_NO_KEY) return t('db.editNoKey')
+  if (s === EDIT_EMPTY) return t('db.editEmpty')
+  if (s.startsWith(EDIT_BAD_COLUMN)) return t('db.editBadColumn', { column: s.slice(EDIT_BAD_COLUMN.length) })
+  if (s === EDIT_ROW_MISMATCH) return t('db.editRowMismatch')
+  if (s === EDIT_TIMEOUT) return t('db.editTimeout')
   const missing = missingClients(error)
   if (!missing) return s
   const via = target.via
