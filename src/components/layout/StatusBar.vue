@@ -5,6 +5,7 @@ import {
   Check,
   Circle,
   Cloud,
+  Copy,
   FolderGit2,
   FolderOpen,
   Gauge,
@@ -274,6 +275,17 @@ function onRemoveWorktree(w: GitWorktree) {
 function onCreateWorktree(closeMenu: () => void) {
   closeMenu()
   worktreeStore.openCreateDialog()
+}
+
+/**
+ * ブランチと worktree の名前をコピーする（#682）。プルダウンは閉じない: 続けて別の名前も
+ * コピーできるように、また押しても切り替わらないことが分かるように。
+ */
+function copyName(name: string) {
+  navigator.clipboard.writeText(name).then(
+    () => statusMessageStore.show({ text: t('git.nameCopied', { name }), variant: 'success' }),
+    (e) => statusMessageStore.show({ text: String(e), variant: 'error' }),
+  )
 }
 
 function worktreeBranchLabel(w: GitWorktree): string {
@@ -637,7 +649,9 @@ onUnmounted(() => {
 
     <!-- worktree / ブランチ / リポジトリは同じリポジトリの話なので 1 つの組にする。 -->
     <div v-if="hasRepoInfo" class="status-group">
-      <div v-if="worktreeStore.showSelector" class="branch-area">
+      <!-- Esc はセレクタとプルダウンの共通の親で受ける: フォーカスは開いた直後はセレクタに、
+           コピー（#682）のあとはその行のボタンにある。 -->
+      <div v-if="worktreeStore.showSelector" class="branch-area" @keydown.esc="closeWorktrees">
         <button class="status-item clickable" data-testid="worktree-selector" :title="t('worktree.tooltip')" @click="openWorktreeSwitcher">
           <FolderGit2 :size="14" :stroke-width="2" class="branch-icon" />
           <span>{{ worktreeLabel }}</span>
@@ -649,9 +663,9 @@ onUnmounted(() => {
             <HelpButton page="git.md#worktree" :size="13" />
           </div>
           <div class="branch-list">
-            <!-- 行とゴミ箱は兄弟に置く（ボタンの中にボタンは置けない）。ゴミ箱は main・参照中・
+            <!-- 行とコピー・ゴミ箱は兄弟に置く（ボタンの中にボタンは置けない）。ゴミ箱は main・参照中・
                  要修復の行には出さない（#478。参照中は先に切り替えてもらう）。 -->
-            <div v-for="w in worktreeStore.worktrees" :key="w.path" class="worktree-row">
+            <div v-for="w in worktreeStore.worktrees" :key="w.path" class="option-row">
               <button
                 class="branch-option worktree-option"
                 :class="{ current: worktreeStore.isActive(w), 'needs-repair': w.needsRepair }"
@@ -666,8 +680,16 @@ onUnmounted(() => {
                 <span v-if="worktreeStore.isActive(w)" class="current-mark">*</span>
               </button>
               <button
+                class="row-action"
+                data-testid="worktree-copy"
+                :title="t('worktree.copyName')"
+                @click="copyName(basename(w.path))"
+              >
+                <Copy :size="12" :stroke-width="2" />
+              </button>
+              <button
                 v-if="!w.isMain && !w.needsRepair && !worktreeStore.isActive(w)"
-                class="worktree-remove"
+                class="row-action danger"
                 data-testid="worktree-remove"
                 :title="t('worktree.remove')"
                 @click="onRemoveWorktree(w)"
@@ -683,7 +705,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="gitStore.status" class="branch-area">
+      <div v-if="gitStore.status" class="branch-area" @keydown.esc="closeBranches">
         <button
           class="status-item clickable"
           data-testid="branch-selector"
@@ -700,24 +722,26 @@ onUnmounted(() => {
             v-model="branchQuery"
             class="branch-search"
             :placeholder="t('git.switchBranch')"
-            @keydown.esc="closeBranches"
           />
           <div class="branch-list">
-            <button
-              v-for="b in filteredBranches"
-              :key="b"
-              class="branch-option"
-              :class="{ current: b === gitStore.status?.branch }"
-              :title="worktreeNames.has(b) ? t('git.branchInWorktreeHint', { worktree: worktreeNames.get(b) ?? '' }) : undefined"
-              @click="onSelectBranch(b)"
-            >
-              {{ b }}
-              <span v-if="b === gitStore.status?.branch" class="current-mark">*</span>
-              <span v-else-if="worktreeNames.has(b)" class="worktree-mark">
-                <FolderGit2 :size="11" :stroke-width="2" />
-                {{ worktreeNames.get(b) }}
-              </span>
-            </button>
+            <div v-for="b in filteredBranches" :key="b" class="option-row">
+              <button
+                class="branch-option"
+                :class="{ current: b === gitStore.status?.branch }"
+                :title="worktreeNames.has(b) ? t('git.branchInWorktreeHint', { worktree: worktreeNames.get(b) ?? '' }) : undefined"
+                @click="onSelectBranch(b)"
+              >
+                <span class="branch-name">{{ b }}</span>
+                <span v-if="b === gitStore.status?.branch" class="current-mark">*</span>
+                <span v-else-if="worktreeNames.has(b)" class="worktree-mark">
+                  <FolderGit2 :size="11" :stroke-width="2" />
+                  {{ worktreeNames.get(b) }}
+                </span>
+              </button>
+              <button class="row-action" data-testid="branch-copy" :title="t('git.copyBranchName')" @click="copyName(b)">
+                <Copy :size="12" :stroke-width="2" />
+              </button>
+            </div>
             <template v-if="filteredRemoteBranches.length || gitStore.fetchingBranches">
               <div class="dropdown-label group">
                 <span>{{ t('git.remoteBranches') }}</span>
@@ -728,16 +752,19 @@ onUnmounted(() => {
                   class="spin-icon"
                 />
               </div>
-              <button
-                v-for="b in filteredRemoteBranches"
-                :key="b"
-                class="branch-option remote-option"
-                :title="t('git.checkoutRemoteHint', { branch: localBranchName(b) })"
-                @click="onSelectRemoteBranch(b)"
-              >
-                <Cloud :size="12" :stroke-width="2" class="remote-icon" />
-                <span class="remote-name">{{ b }}</span>
-              </button>
+              <div v-for="b in filteredRemoteBranches" :key="b" class="option-row">
+                <button
+                  class="branch-option remote-option"
+                  :title="t('git.checkoutRemoteHint', { branch: localBranchName(b) })"
+                  @click="onSelectRemoteBranch(b)"
+                >
+                  <Cloud :size="12" :stroke-width="2" class="remote-icon" />
+                  <span class="remote-name">{{ b }}</span>
+                </button>
+                <button class="row-action" data-testid="branch-copy" :title="t('git.copyBranchName')" @click="copyName(b)">
+                  <Copy :size="12" :stroke-width="2" />
+                </button>
+              </div>
             </template>
             <div
               v-if="!filteredBranches.length && !filteredRemoteBranches.length"
@@ -1295,17 +1322,22 @@ onUnmounted(() => {
   opacity: 0.7;
 }
 
-.remote-name {
+.remote-name,
+.branch-name {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* 長いブランチ名は名前の側を省略し、印は残す（#682 でコピーのボタンが幅を取るようになった）。 */
 .current-mark {
+  flex-shrink: 0;
   color: var(--accent);
 }
 
 /* 別の worktree で使用中のブランチ（#483）。押すとその worktree へ移る */
 .worktree-mark {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -1347,36 +1379,38 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-/* worktree の行とゴミ箱（#478）。ゴミ箱はなぞった行にだけ出す。 */
-.worktree-row {
+/* 一覧の行と、行の右端の操作（worktree のゴミ箱 #478、名前のコピー #682）。
+   操作の見た目は theme.css の共有の `.row-action`（`opacity` で隠す）。ここでは出す契機だけ書く。 */
+.option-row {
   display: flex;
   align-items: center;
 }
 
-.worktree-row .worktree-option {
+.option-row:hover {
+  background: var(--tab-hover-bg);
+}
+
+.option-row .branch-option {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
-.worktree-remove {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  padding: 4px 8px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  visibility: hidden;
+.option-row .row-action {
+  margin-left: 2px;
 }
 
-.worktree-row:hover .worktree-remove,
-.worktree-remove:focus-visible {
-  visibility: visible;
+.option-row .row-action:last-child {
+  margin-right: 6px;
 }
 
-.worktree-remove:hover {
-  color: var(--danger);
+.option-row:hover .row-action,
+.row-action:focus-visible {
+  opacity: 1;
+}
+
+.row-action.danger:hover {
+  background: var(--danger);
 }
 
 /* 一覧の下に置く操作の行（worktree の作成、#478）。 */
