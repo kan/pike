@@ -351,6 +351,13 @@ export type TerminalTab = {
    */
   restore?: { command: string; session?: AgentSessionRef }
   /**
+   * ターミナルのエージェントのボタンから走らせた起動行（#673）。**保存には載せない。**
+   * `autoStart` は開くときの行で、開いたあとにボタンで起動したエージェントはそこに残らない。
+   * 状態の報告が届かない環境で「エージェントが動いているか」を推し量るのに使う
+   * （`useTerminalInject` の `looksLikeAgent`）。
+   */
+  launchedCommand?: string
+  /**
    * 注入のあと、このターミナルへ DOM のフォーカスを渡してほしいという合図（#355）。
    * `EditorTab.reloadRequested` と同じ形の時刻で、**値そのものに意味は無い**
    * （押し直しても必ず変わることだけが要る）。立てるのは `tabStore.focusTerminal`。

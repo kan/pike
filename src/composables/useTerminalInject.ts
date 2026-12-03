@@ -62,7 +62,8 @@ export function resolveTargetTerminal(): LiveTerminal | null {
  * そのターミナルの起動行が動かすエージェント。起動行で開いたタブでなければ null。
  */
 function launchedAgent(tab: TerminalTab) {
-  const command = tab.autoStart
+  // ボタンで起動したもの（`launchedCommand`）は、開いたときの行（`autoStart`）より新しい。
+  const command = tab.launchedCommand ?? tab.autoStart
   if (!command) return null
   return AGENTS.find((a) => commandMentionsAgent(command, a)) ?? null
 }
@@ -138,11 +139,29 @@ function waitForAgent(tabId: string): Promise<Waited> {
 }
 
 /**
- * 起動して報告を待っているエージェント。**待っているあいだの次の送信は、これを待つ**。
- * 起動したばかりのエージェントはまだ報告も何も無いので、探しても見つからず、
- * もう 1 つ起動を勧めてしまう。
+ * 起動して報告を待っているエージェント。**待っているあいだの次の送信は、探すより先にこれを待つ**。
+ * 起動したばかりのエージェントは、まだ見つからない（2 つ目の起動を勧める）か、起動行と
+ * `ptyIsBusy` で見つかっても入力欄が出ていない（信頼の確認などの前に流し込む）。
+ * **そのタブが見えているとき（同じプロジェクト）だけ待つ**。別のプロジェクトで起動した
+ * エージェントへ、こちらの依頼を送らない。
  */
-let launching: Promise<Waited> | null = null
+let launching: { tabId: string; wait: Promise<Waited> } | null = null
+
+function pendingLaunch() {
+  const pending = launching
+  if (!pending) return null
+  return useTabStore().visibleTabs.some((t) => t.id === pending.tabId) ? pending : null
+}
+
+/**
+ * 流し込む直前に、相手がまだエージェントかを確かめ直す。依頼文を作るあいだ（Git の fetch）や
+ * 起動を待つあいだに、タブが閉じたり、エージェントを抜けたり、プロジェクトを切り替えたりしうる。
+ */
+async function recheck(tabId: string): Promise<LiveTerminal | null> {
+  const tab = useTabStore().visibleTabs.find((t) => t.id === tabId)
+  if (!isLiveTerminal(tab)) return null
+  return (await looksLikeAgent(tab)) ? tab : null
+}
 
 /**
  * 既定の起動行（タブバーの「+」の先頭のエージェント）を確かめて、起動するかを聞く。
@@ -191,58 +210,66 @@ async function copyForLater(body: string, key: 'terminal.injectCopiedForLaunch' 
  */
 export async function injectToAgent(text: string | (() => Promise<string>)): Promise<boolean> {
   const build = typeof text === 'string' ? async () => text : text
-  let target = await resolveAgentTerminal()
-  if (target && typeof text !== 'string') {
-    // 依頼文を作るあいだ（Git のエラーは fetch を待つ）にタブが閉じたり、エージェントを
-    // 抜けたりしうるので、作り終えてから探し直す。
-    const body = await build()
-    target = await resolveAgentTerminal()
-    if (target) {
-      pasteAndFocus(target, body)
-      return true
-    }
-    return launchAndInject(async () => body)
+  // 起動を待っているエージェントがあれば、探すより先にそちらを待つ（`launching`）。
+  const pending = pendingLaunch()
+  if (pending) {
+    const [body, waited] = await Promise.all([build(), pending.wait])
+    return deliver(body, waited, pending.tabId)
   }
-  if (target) {
-    pasteAndFocus(target, await build())
+  const target = await resolveAgentTerminal()
+  if (!target) return launchAndInject(build)
+  if (typeof text === 'string') {
+    pasteAndFocus(target, text)
     return true
   }
-  // 起動を待っているエージェントがあれば、もう 1 つ起動せずにそちらを待つ。
-  const pending = launching
-  if (pending) {
-    const [body, waited] = await Promise.all([build(), pending])
-    if (typeof waited !== 'string') {
-      pasteAndFocus(waited, body)
-      return true
-    }
-    return launchAndInject(async () => body)
+  const body = await build()
+  const fresh = await recheck(target.id)
+  if (fresh) {
+    pasteAndFocus(fresh, body)
+    return true
   }
-  return launchAndInject(build)
+  return launchAndInject(async () => body)
 }
 
 async function launchAndInject(build: () => Promise<string>): Promise<boolean> {
   const launched = await launchAgentWithConsent()
   if (!launched) return false
-  let wait: Promise<Waited> | null = null
+  let wait: Promise<Waited> = Promise.resolve('timeout')
   if (launched.reports) {
-    wait = waitForAgent(launched.tabId)
-    launching = wait
+    const entry = { tabId: launched.tabId, wait: waitForAgent(launched.tabId) }
+    launching = entry
+    wait = entry.wait
     void wait.finally(() => {
-      if (launching === wait) launching = null
+      if (launching === entry) launching = null
     })
   }
   // 起動を待つあいだに依頼文を作る（fetch など）。
-  const [body, waited] = await Promise.all([build(), wait ?? Promise.resolve<Waited>('timeout')])
+  const [body, waited] = await Promise.all([build(), wait])
+  return deliver(body, waited, launched.tabId)
+}
+
+/**
+ * 起動を待った結果に応じて届ける。届いたら確かめ直してから流し込み、そうでなければ
+ * クリップボードへ写す。**待っていた後続の送信もここを通る**（起動をやり直さない）。
+ */
+async function deliver(body: string, waited: Waited, tabId: string): Promise<boolean> {
   if (typeof waited !== 'string') {
-    pasteAndFocus(waited, body)
+    const fresh = await recheck(waited.id)
+    if (fresh) {
+      pasteAndFocus(fresh, body)
+      return true
+    }
+    await copyForLater(body, 'terminal.injectAgentGone')
     return true
   }
   if (waited === 'gone') {
     await copyForLater(body, 'terminal.injectAgentGone')
     return true
   }
-  // 起動を確かめられなかった。起動したタブを前に出しておく（貼り付ける先）。
-  useTabStore().focusTerminal(launched.tabId)
+  // 起動を確かめられなかった。起動したタブを前に出しておく（貼り付ける先）。待つあいだに
+  // プロジェクトを切り替えていたら、パーク中のタブを前に出さない。
+  const tabStore = useTabStore()
+  if (tabStore.visibleTabs.some((t) => t.id === tabId)) tabStore.focusTerminal(tabId)
   await copyForLater(body, 'terminal.injectCopiedForLaunch')
   return true
 }
