@@ -50,10 +50,17 @@ paths:
 
 - `src-tauri/src/claude_usage/` が設定ディレクトリ配下のログを解析し、セッションのトークン使用量を
   集計する（設定ディレクトリの解決は `agent-hook.md`）
-- **Claude のプランは `seatTier` に無いことがある**。個人のサブスクリプションでは null で、
-  Team / Enterprise の席にしか入らない（実機で確認）。`organizationRateLimitTier` →
-  `organizationType` の順に落とし、情報を持たない `default_` の接頭辞だけ外す。値そのものは
-  加工しない（将来増える等級を勝手に読み替えると誤った名前を出す）
+- **Claude のプランは表示名（`planDisplayName`）を先に使う**（#683。Claude Code がプロフィール
+  API から書き写すもので、無いアカウントもある）。無ければ識別子から組み立てる
+  - **`seatTier` に無いことがある**。個人のサブスクリプションでは null で、Team / Enterprise の
+    席にしか入らない（実機で確認）。`organizationRateLimitTier` → `organizationType` の順に落とし、
+    情報を持たない `default_` の接頭辞を外す
+  - **識別子は改名に追従しない**（Max 20x → Ultra、Max 5x → Max のあとも `claude_max_20x` /
+    `claude_max_5x`）。読み替えるのは `config.rs` の `KNOWN_PLANS` に載せた値だけで、載っていない
+    値は加工しない（将来増える等級を推測で読み替えると誤った名前を出す）。**1 つの名前に決まらない
+    値（`organizationType` の `claude_max`）は表に載せない**
+  - **表には 3 つのフィールドを優先順に全部当ててから決める**。先頭の値だけを当てると、上の
+    フィールドの知らない値が下のフィールドの読み替えられる値を隠す。空の値は飛ばす
 
 ### レート制限（#117）
 
