@@ -895,6 +895,8 @@ export default {
   'git.noBranches': 'ブランチが見つかりません',
   'git.remoteBranches': 'リモートブランチ',
   'git.checkoutRemoteHint': '追跡ブランチ {branch} を作成して切替',
+  'git.copyBranchName': 'ブランチ名をコピー',
+  'git.nameCopied': '{name} をコピーしました',
   'git.branchInWorktreeHint': 'worktree「{worktree}」で使用中です。押すとその worktree へ切り替えます',
   'git.switchedToWorktree': 'worktree「{worktree}」へ切り替えました（{branch} はそこで使用中）',
   'git.checkoutFailed': 'ブランチ {branch} へ切り替えられませんでした（詳しくは Git パネル）。',
@@ -925,6 +927,7 @@ export default {
   'worktree.copyFailed': 'worktree「{name}」を作成しましたが、{count} 件をコピーできませんでした: {names}',
   'worktree.createWarning': 'worktree「{name}」を作成しましたが、一部の処理に失敗しました: {message}',
   'worktree.remove': 'worktree を削除',
+  'worktree.copyName': 'worktree 名をコピー',
   'worktree.removeConfirm':
     'worktree「{name}」を削除しますか？\n{path}\n\ngitignore 済みのファイル（node_modules など）も一緒に消えます。',
   'worktree.removeDirty': 'コミットしていない変更と未追跡のファイルが {count} 件あります。削除すると失われます。',

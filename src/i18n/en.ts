@@ -898,6 +898,8 @@ export default {
   'git.noBranches': 'No matching branches',
   'git.remoteBranches': 'Remote branches',
   'git.checkoutRemoteHint': 'Create tracking branch {branch} and switch',
+  'git.copyBranchName': 'Copy branch name',
+  'git.nameCopied': 'Copied {name}',
   'git.branchInWorktreeHint': 'In use by worktree "{worktree}". Click to switch to that worktree',
   'git.switchedToWorktree': 'Switched to worktree "{worktree}" ({branch} is in use there)',
   'git.checkoutFailed': 'Could not switch to branch {branch} (see the Git panel).',
@@ -927,6 +929,7 @@ export default {
   'worktree.copyFailed': 'Created the worktree "{name}", but could not copy {count} items: {names}',
   'worktree.createWarning': 'Created the worktree "{name}", but a step failed: {message}',
   'worktree.remove': 'Delete worktree',
+  'worktree.copyName': 'Copy worktree name',
   'worktree.removeConfirm':
     'Delete the worktree "{name}"?\n{path}\n\nIgnored files in it (node_modules and the like) are deleted too.',
   'worktree.removeDirty': 'It has {count} uncommitted changes or untracked files. They will be lost.',
