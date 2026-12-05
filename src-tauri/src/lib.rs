@@ -1602,6 +1602,12 @@ async fn pick_save_file(
 /// コンソールを持たないので、Windows ではメッセージボックスで出す。
 fn fatal_startup_error(message: &str) -> ! {
     eprintln!("{message}");
+    show_startup_error(message);
+    std::process::exit(1);
+}
+
+/// 起動に失敗した理由をダイアログで出す（Windows だけ。他の OS は標準エラー出力で足りる）。
+fn show_startup_error(message: &str) {
     #[cfg(windows)]
     {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -1616,7 +1622,29 @@ fn fatal_startup_error(message: &str) -> ! {
             );
         }
     }
-    std::process::exit(1);
+    #[cfg(not(windows))]
+    let _ = message;
+}
+
+/// 起動を終えたか（`RunEvent::Ready` で立てる）。立つまでの panic は `report_startup_panics` が
+/// ダイアログで出す。
+static STARTUP_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 起動を終えるまでに main スレッドで起きた panic を、ダイアログで出す（#691）。**設定の
+/// ウィンドウ（main）は `build` ではなく `run` の中で作られ**（Tauri の `setup` が
+/// `RunEvent::Ready` で呼ばれる）、その失敗は `Failed to setup app` の panic になる。ログは
+/// その後の `setup` の closure で開くので、ここで拾わないとインストール版では何も残らずに消える。
+/// 既定の hook（標準エラー出力）は先に呼ぶ。`app_log::init` はこの hook の上にログの hook を重ねる。
+fn report_startup_panics() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if !STARTUP_DONE.load(std::sync::atomic::Ordering::Relaxed)
+            && std::thread::current().name() == Some("main")
+        {
+            show_startup_error(&format!("Pike failed to start.\n\n{info}"));
+        }
+    }));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1626,6 +1654,7 @@ pub fn run() {
     // forwarding its terminal request to the existing non-elevated instance
     // (WM_COPYDATA from elevated → non-elevated would open the shell unelevated).
     let standalone = std::env::args().any(|a| a == "--new-instance");
+    report_startup_panics();
 
     // Typed explicitly: bound to a variable, the runtime can no longer be inferred
     // from the `build()` call at the end.
@@ -1638,6 +1667,8 @@ pub fn run() {
              Move the Pike folder to a writable location."
         ));
     }
+    // 管理者として動くなら WebView2 のフォルダを分ける（#691）。ポータブル版の置き場を土台にするので後。
+    elevate::separate_webview_data(&mut context, standalone);
     // Before the window-state plugin loads its file into memory (#200): it writes
     // the whole cache back on every save, so pruning later would be undone.
     window_geom::prune_plugin_state(&context.config().identifier);
@@ -2218,8 +2249,13 @@ pub fn run() {
             agent_live::agent_live_session_resume_dir,
         ]))
         .build(context)
-        .expect("error while running tauri application")
+        // ログはまだ開いていない。`expect` で panic すると、インストール版では何も残らずに
+        // 消える（#691）。理由を出してから終わる。`run` の中の失敗は `report_startup_panics` が出す
+        .unwrap_or_else(|e| fatal_startup_error(&format!("Pike failed to start.\n\n{e}")))
         .run(|app_handle, event| {
+            if let tauri::RunEvent::Ready = event {
+                STARTUP_DONE.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             if let tauri::RunEvent::Exit = event {
                 // Tray "Quit" destroys windows without a CloseRequested, so this is
                 // the only chance to catch a resize made in the last 500ms (#200).
