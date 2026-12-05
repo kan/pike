@@ -3,9 +3,12 @@ name: tagpr-label
 # リリース PR のラベル（`tagpr:minor` など）を付け外ししたら、リリース PR を draft にして
 # `tagpr.yml` を `workflow_dispatch` で起動し、ラベルの版で作り直させる（kan/tagpr-scripts#3）。
 # 動きは `scripts/tagpr/README.md` の「Rebuild the release pull request when its version label changes」。
-# 共通の workflow は何も checkout しないので、`pull_request_target` でも PR のコードは走らない
+# **`pull_request` で呼ぶ（#696、kan/tagpr-scripts#18）。** GitHub は 2026-12-02 から public repo の
+# `pull_request_target` を既定のポリシーで止める（run は `startup_failure`）。共通の workflow は何も
+# checkout せず、人が付けたラベルの `labeled` / `unlabeled` は承認待ちにならないので、
+# `pull_request` で足りる。共通の workflow は `pull_request` 以外の起動では落ちる
 on:
-  pull_request_target:
+  pull_request:
     types: [labeled, unlabeled]
 
 permissions: {}
@@ -14,7 +17,7 @@ jobs:
   rebuild:
     # SHA は tagpr.yml の `uses:` と同じ（subtree pull をする PR で一緒に上げる。ci.yml の
     # verify-subtree.mjs がこの行も照合する）
-    uses: kan/tagpr-scripts/.github/workflows/tagpr-label.yml@acd6fdd62871cc7acc6c33fc7e1ceb314e82e428
+    uses: kan/tagpr-scripts/.github/workflows/tagpr-label.yml@2c2eaccfe784316e5231ecc5d1189b6087d449ac
     permissions:
       actions: write        # tagpr.yml を起動する
       pull-requests: write  # リリース PR を draft にする
