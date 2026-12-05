@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-05
+
 ### Features
 
 - **upstream が未設定のブランチも、push ボタンで push できるようにした**：コミットが 1 つでもあれば push ボタンを強調表示します。押すと `git push -u origin HEAD` で upstream を設定して push します（`remote.pushDefault` などの push 先の設定があれば、そのリモートへ）。これまでは強調表示されず、押しても upstream が無いというエラーになっていました (#692)
@@ -2068,6 +2070,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.77.0]: https://github.com/kan/pike/releases/tag/v0.77.0
 [0.76.0]: https://github.com/kan/pike/releases/tag/v0.76.0
 [0.75.0]: https://github.com/kan/pike/releases/tag/v0.75.0
 [0.74.0]: https://github.com/kan/pike/releases/tag/v0.74.0
