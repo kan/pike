@@ -51,6 +51,7 @@ import {
   clampSize,
   type DiffWordWrap,
   EDITOR_MAX_FILE_SIZES_MB,
+  type GitLogView,
   type RegisterDirectoryMode,
   type TabAddAction,
   type TerminalPathLinkMode,
@@ -189,6 +190,11 @@ const statusDateOptions = computed(() => {
     label: value === 'off' ? t('common.off') : formatStatusDate(value, today, locale.value),
   }))
 })
+const GIT_LOG_VIEW_OPTIONS: { value: GitLogView; labelKey: string }[] = [
+  { value: 'list', labelKey: 'git.listView' },
+  { value: 'graph', labelKey: 'git.graphView' },
+  { value: 'remember', labelKey: 'settings.gitLogViewRemember' },
+]
 const DIFF_WORD_WRAP_OPTIONS: { value: DiffWordWrap; labelKey: string }[] = [
   { value: 'auto', labelKey: 'common.auto' },
   { value: 'on', labelKey: 'common.on' },
@@ -1416,6 +1422,10 @@ const PREVIEW_LINES = [
         <SettingGroup title-key="settings.groupDiffPreview">
           <SettingItem label-key="settings.diffWordWrap" hint-key="settings.diffWordWrapHint">
             <SettingToggle v-model="settings.diffWordWrap" :options="DIFF_WORD_WRAP_OPTIONS" />
+          </SettingItem>
+
+          <SettingItem label-key="settings.gitLogView" hint-key="settings.gitLogViewHint">
+            <SettingToggle v-model="settings.gitLogView" :options="GIT_LOG_VIEW_OPTIONS" />
           </SettingItem>
 
           <SettingItem label-key="settings.previewSmoothScroll">

@@ -424,6 +424,18 @@ export const DIFF_WORD_WRAPS = ['auto', 'on', 'off'] as const
 export type DiffWordWrap = (typeof DIFF_WORD_WRAPS)[number]
 
 /**
+ * Git パネルの履歴を開いたときの表示（#692）。`remember` は利用者が最後に切り替えた
+ * 表示を引き継ぐ（**既定**。SourceTree と同じく、選んだ表示がそのまま残る）。
+ * 最後の表示はマシンローカルに覚える（`GitPanel.vue` の `LAST_LOG_VIEW_KEY`）。
+ */
+export const GIT_LOG_VIEWS = ['list', 'graph', 'remember'] as const
+export type GitLogView = (typeof GIT_LOG_VIEWS)[number]
+
+function sanitizeGitLogView(v: unknown): GitLogView {
+  return GIT_LOG_VIEWS.includes(v as GitLogView) ? (v as GitLogView) : 'remember'
+}
+
+/**
  * テーマのモード（#310）。`system` は OS の設定に追従する。
  *
  * **カラースキームとエディタテーマの「Auto」とは別のもの。** あちらは*このモードの解決結果*に
@@ -594,6 +606,8 @@ export interface PersistedSettings {
   editorInlineBlame: boolean
   /** diff タブの折り返しの既定値。エディタとは別に決められる（#272）。 */
   diffWordWrap: DiffWordWrap
+  /** Git パネルの履歴を開いたときの表示（#692。宣言の隣が正本）。 */
+  gitLogView: GitLogView
   /** キーボードショートカットのプリセット（#261）。 */
   shortcutPreset: ShortcutPreset
   /** `.sql` を自動判定したときの SQL の方言（#358）。 */
@@ -961,6 +975,7 @@ function sanitize(raw: Partial<PersistedSettings>): PersistedSettings {
     themeMode: sanitizeThemeMode(s.themeMode),
     windowBackdrop: sanitizeBackdrop(s.windowBackdrop),
     diffWordWrap: sanitizeDiffWordWrap(s.diffWordWrap),
+    gitLogView: sanitizeGitLogView(s.gitLogView),
     shortcutPreset: sanitizeShortcutPreset(s.shortcutPreset),
     sqlDialect: sanitizeSqlDialect(s.sqlDialect),
     editorMaxFileSizeMb: sanitizeChoice(EDITOR_MAX_FILE_SIZES_MB, s.editorMaxFileSizeMb, EDITOR_MAX_FILE_SIZE_DEFAULT),
@@ -1283,6 +1298,7 @@ export function defaults(): PersistedSettings {
     editorWordWrap: false,
     editorInlineBlame: false,
     diffWordWrap: 'auto',
+    gitLogView: 'remember',
     shortcutPreset: 'vscode',
     sqlDialect: 'standard',
     editorMaxFileSizeMb: EDITOR_MAX_FILE_SIZE_DEFAULT,
@@ -1381,6 +1397,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const editorWordWrap = ref(saved.editorWordWrap)
   const editorInlineBlame = ref(saved.editorInlineBlame)
   const diffWordWrap = ref(saved.diffWordWrap)
+  const gitLogView = ref(saved.gitLogView)
   const shortcutPreset = ref(saved.shortcutPreset)
   const sqlDialect = ref(saved.sqlDialect)
   const editorMaxFileSizeMb = ref(saved.editorMaxFileSizeMb)
@@ -1944,6 +1961,7 @@ export const useSettingsStore = defineStore('settings', () => {
       editorWordWrap: editorWordWrap.value,
       editorInlineBlame: editorInlineBlame.value,
       diffWordWrap: diffWordWrap.value,
+      gitLogView: gitLogView.value,
       shortcutPreset: shortcutPreset.value,
       sqlDialect: sqlDialect.value,
       editorMaxFileSizeMb: editorMaxFileSizeMb.value,
@@ -2010,6 +2028,7 @@ export const useSettingsStore = defineStore('settings', () => {
     editorWordWrap.value = s.editorWordWrap
     editorInlineBlame.value = s.editorInlineBlame
     diffWordWrap.value = s.diffWordWrap
+    gitLogView.value = s.gitLogView
     shortcutPreset.value = s.shortcutPreset
     sqlDialect.value = s.sqlDialect
     editorMaxFileSizeMb.value = s.editorMaxFileSizeMb
@@ -2142,6 +2161,7 @@ export const useSettingsStore = defineStore('settings', () => {
       editorWordWrap,
       editorInlineBlame,
       diffWordWrap,
+      gitLogView,
       shortcutPreset,
       sqlDialect,
       editorMaxFileSizeMb,
@@ -2228,6 +2248,7 @@ export const useSettingsStore = defineStore('settings', () => {
     editorWordWrap,
     editorInlineBlame,
     diffWordWrap,
+    gitLogView,
     shortcutPreset,
     sqlDialect,
     editorMaxFileSizeMb,

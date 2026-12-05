@@ -164,7 +164,9 @@ const PULL_ACTIONS: SyncAction[] = [
   { key: 'git.pullFfOnly', run: () => gitStore.pull(['ff-only']) },
 ]
 const PUSH_ACTIONS: SyncAction[] = [
-  { key: 'git.pushPlain', run: () => gitStore.push() },
+  // 空の配列を渡す: 引数なしの `push()` は上流の無いブランチで `-u` を足す（#692）が、
+  // この項目は表記どおり素の `git push` を走らせる。
+  { key: 'git.pushPlain', run: () => gitStore.push([]) },
   { key: 'git.pushSetUpstream', run: () => gitStore.push(['set-upstream']) },
   { key: 'git.pushTags', run: () => gitStore.push(['tags']) },
   { key: 'git.pushForceWithLease', danger: true, run: () => gitStore.push(['force-with-lease']) },
@@ -762,7 +764,7 @@ onUnmounted(() => {
             <button
               class="header-btn"
               data-testid="git-push"
-              :class="{ primary: gitStore.status?.ahead }"
+              :class="{ primary: gitStore.needsPush }"
               :disabled="gitStore.pushing"
               :title="t('git.pushHint')"
               @click="gitStore.push()"

@@ -44,6 +44,7 @@ const GIT_STATUS = {
   conflicted: [],
   ahead: 2,
   behind: 1,
+  hasUpstream: true,
 }
 
 const FILE_ENTRIES = [

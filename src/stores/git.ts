@@ -530,15 +530,42 @@ export const useGitStore = defineStore('git', () => {
   }
 
   /**
+   * push ボタンを強調するか（#692）。上流があれば未 push のコミット（`ahead`）を見る。
+   * **上流が無いブランチはコミットが 1 つでもあれば常に真**（SourceTree の既定と同じ）。
+   * そのブランチは `ahead` が常に 0 で、何コミット積んでも push を促せないため。
+   * 押したときに上流を張るのは `push` の側。
+   *
+   * **上流が無いときは origin があることも条件にする**（`remoteUrl`）。remote の無い
+   * リポジトリでは押しても必ず失敗するので、強調したままにすると消す手が無い。
+   * origin を持たず fork だけに push する構成では強調しないが、押せば push はできる。
+   */
+  const needsPush = computed(() => {
+    const s = status.value
+    if (!s) return false
+    if (s.hasUpstream) return s.ahead > 0
+    return s.branch !== '(detached)' && s.head !== '(initial)' && remoteUrl.value !== null
+  })
+
+  /**
    * `keyAsked` は「この操作のためにパスフレーズを既に聞いた」（#386）。**やり直しの側が
    * 真を渡す**ので、聞くのは利用者が押した 1 回につき最大 1 度になる。無いと、鍵は
    * 入るのに（別の鍵なので）pull が通らない構成で**入力欄が延々と出続ける**。
    */
   function push(options?: PushOption[], keyAsked = false): Promise<void> {
+    // 上流の無いブランチは `git push -u <remote> HEAD` にする（#692。SourceTree と同じ）。
+    // 素の `git push` は `push.default=simple` で「上流が無い」と断られるだけなので、
+    // 押せば通るほうへ寄せる。宛先は Rust が git の push 先の設定から決める（`auto-upstream`）。
+    // **足すのはオプションを渡さない呼び出し（push ボタンとパレット）だけ。** 右クリックの
+    // メニューは表記どおりのコマンドを走らせる（「`git push`」に `-u` を混ぜない）。
+    // detached HEAD は `HEAD` をブランチ名に解けないので素のまま。
+    const s = status.value
+    const opts: PushOption[] | undefined =
+      options === undefined && s && !s.hasUpstream && s.branch !== '(detached)' ? ['auto-upstream'] : options
     return runNetworkOp(
       pushing,
-      (root, shell) => gitPush(root, shell, options),
+      (root, shell) => gitPush(root, shell, opts),
       refreshStatus,
+      // やり直しは元の引数で決め直す（待っているあいだに上流が張られていたら素の push にする）。
       () => push(options, true),
       keyAsked,
     )
@@ -994,6 +1021,7 @@ export const useGitStore = defineStore('git', () => {
     commitDraft,
     committing,
     commitChanges,
+    needsPush,
     push,
     pull,
     fetchRemote,

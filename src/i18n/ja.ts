@@ -555,6 +555,10 @@ export default {
   'settings.diffWordWrap': 'diff の折り返し（既定）',
   'settings.diffWordWrapHint':
     '自動は、画面幅の 2 倍を超えてはみ出す差分だけ折り返して開きます。OFF のとき、長い行は横スクロールで読みます。diff タブごとに右上のボタンで上書きできます。',
+  'settings.gitLogView': 'Git パネルの履歴の表示（既定）',
+  'settings.gitLogViewRemember': '切り替えを保持',
+  'settings.gitLogViewHint':
+    'Git パネルを開いたときの履歴の表示です。「切り替えを保持」は、最後に切り替えたリストかグラフを次も使います。',
   'settings.fetchLinkTitle': '貼り付けた URL をタイトル付きリンクにする',
   'settings.fetchLinkTitleHint': '有効にすると、Markdown に URL を貼るたびにそのページへ通信してタイトルを取得します。',
   'settings.tabSize': 'タブサイズ',

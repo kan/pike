@@ -555,6 +555,10 @@ export default {
   'settings.diffWordWrap': 'Diff Word Wrap (default)',
   'settings.diffWordWrapHint':
     'Auto wraps only diffs that overflow more than twice the pane width. When off, long lines scroll horizontally. Each diff tab can override this from its button.',
+  'settings.gitLogView': 'Git Panel History View (default)',
+  'settings.gitLogViewRemember': 'Keep last choice',
+  'settings.gitLogViewHint':
+    'How the history appears when the Git panel opens. "Keep last choice" reuses whichever of list or graph you switched to last.',
   'settings.fetchLinkTitle': 'Turn a pasted URL into a titled link',
   'settings.fetchLinkTitleHint':
     'With this on, every URL pasted into Markdown makes a request to that page to read its title.',
