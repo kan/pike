@@ -263,7 +263,9 @@ export const useGitStore = defineStore('git', () => {
 
   /** ステータスとログをまとめて取り直す（「更新」の実体。入口が 2 つある）。 */
   async function refreshAll() {
-    await Promise.all([refreshStatus(true), refreshLog()])
+    // origin の有無も読み直す（push ボタンの強調 `needsPush` が見る。#692）。ターミナルで
+    // origin を足した・消したあとに更新ボタンを押せば、強調が実際の状態に揃う。
+    await Promise.all([refreshStatus(true), refreshLog(), loadRemoteUrl()])
   }
 
   const refreshing = ref(false)
@@ -555,6 +557,8 @@ export const useGitStore = defineStore('git', () => {
     // 上流の無いブランチは `git push -u <remote> HEAD` にする（#692。SourceTree と同じ）。
     // 素の `git push` は `push.default=simple` で「上流が無い」と断られるだけなので、
     // 押せば通るほうへ寄せる。宛先は Rust が git の push 先の設定から決める（`auto-upstream`）。
+    // ここの `status` はポーリングの値なので古いことがある。Rust が push の直前に上流の有無を
+    // 確かめ直し、あれば素の push にする（ここでは「足すかもしれない」を伝えるだけ）。
     // **足すのはオプションを渡さない呼び出し（push ボタンとパレット）だけ。** 右クリックの
     // メニューは表記どおりのコマンドを走らせる（「`git push`」に `-u` を混ぜない）。
     // detached HEAD は `HEAD` をブランチ名に解けないので素のまま。

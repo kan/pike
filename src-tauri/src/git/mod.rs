@@ -1560,25 +1560,28 @@ pub enum PushOption {
     Tags,
     /// メニューの「`git push -u origin HEAD`」。宛先は表記どおり `origin` に固定する。
     SetUpstream,
-    /// 上流の無いブランチを push ボタンで押したとき（#692）。`--set-upstream <remote> HEAD`
-    /// の `<remote>` を、素の `git push` が選ぶのと同じ順（`push_remote_for`）で決める。
-    /// `origin` に固定すると、fork へ push する設定（`remote.pushDefault` など）の人の
-    /// ブランチが、書き込めない元のリポジトリへ向かう。
+    /// 上流の無いブランチを push ボタンで押したとき（#692）。**上流が無いかは push の直前に
+    /// ここで確かめ直す**（`auto_upstream_remote`）。フロントの判断は 10 秒ごとのポーリングの
+    /// 値なので、ターミナルで追跡済みのブランチへ切り替えた直後だと古い。上流があるか
+    /// detached なら素の `git push` にする。`<remote>` は素の `git push` が選ぶのと同じ順で
+    /// 決める（`origin` に固定すると、fork へ push する設定の人のブランチが、書き込めない
+    /// 元のリポジトリへ向かう）。
     AutoUpstream,
 }
 
-/// 上流を張る push の宛先。`branch.<名前>.pushRemote` → `remote.pushDefault` → `origin`
-/// の順で、素の `git push` が push 先を選ぶ順と同じ。`-` で始まる名前は位置引数に置くと
-/// フラグとして読まれるので採らない。
-fn choose_push_remote(branch_push_remote: Option<String>, push_default: Option<String>) -> String {
-    branch_push_remote
+/// 上流を張る push の宛先。候補は `branch.<名前>.pushRemote` → `remote.pushDefault` →
+/// `branch.<名前>.remote` の順に渡す（素の `git push` が push 先を選ぶ順）。どれも無ければ
+/// `origin`。`-` で始まる名前は位置引数に置くとフラグとして読まれるので採らない。
+fn choose_push_remote(candidates: impl IntoIterator<Item = Option<String>>) -> String {
+    candidates
         .into_iter()
-        .chain(push_default)
+        .flatten()
         .find(|r| !r.is_empty() && !r.starts_with('-'))
         .unwrap_or_else(|| "origin".to_owned())
 }
 
-fn push_remote_for(shell: &ShellConfig, root: &str) -> String {
+/// `AutoUpstream` の宛先。上流を張らない（素の push にする）ときは `None`。
+fn auto_upstream_remote(shell: &ShellConfig, root: &str) -> Option<String> {
     let get = |args: &[&str]| {
         run_git(shell, root, args)
             .ok()
@@ -1586,13 +1589,18 @@ fn push_remote_for(shell: &ShellConfig, root: &str) -> String {
             .filter(|s| !s.is_empty())
     };
     // 値が無いと `git config --get` は exit 1 で失敗するので、`ok()` で「無い」に倒す。
-    let branch = get(&["symbolic-ref", "--short", "-q", "HEAD"]);
-    let branch_push_remote =
-        branch.and_then(|b| get(&["config", "--get", &format!("branch.{b}.pushRemote")]));
-    choose_push_remote(
-        branch_push_remote,
+    // detached HEAD では `symbolic-ref -q` が失敗する（`HEAD` をブランチ名に解けない）。
+    let branch = get(&["symbolic-ref", "--short", "-q", "HEAD"])?;
+    let config = |key: &str| get(&["config", "--get", &format!("branch.{branch}.{key}")]);
+    // `# branch.upstream`（`hasUpstream`）と同じく、`branch.<名前>.merge` の有無で見る。
+    if config("merge").is_some() {
+        return None;
+    }
+    Some(choose_push_remote([
+        config("pushRemote"),
         get(&["config", "--get", "remote.pushDefault"]),
-    )
+        config("remote"),
+    ]))
 }
 
 #[tauri::command]
@@ -1612,7 +1620,7 @@ pub async fn git_push(
                 PushOption::ForceWithLease => args.push("--force-with-lease"),
                 PushOption::Tags => args.push("--tags"),
                 PushOption::SetUpstream => upstream_remote = Some("origin".to_owned()),
-                PushOption::AutoUpstream => upstream_remote = Some(push_remote_for(&shell, &root)),
+                PushOption::AutoUpstream => upstream_remote = auto_upstream_remote(&shell, &root),
             }
         }
         if let Some(remote) = &upstream_remote {
@@ -2397,12 +2405,17 @@ branch refs/heads/main
     #[test]
     fn chooses_the_push_remote_like_git_push() {
         let s = |v: &str| Some(v.to_owned());
-        assert_eq!(choose_push_remote(s("fork"), s("other")), "fork");
-        assert_eq!(choose_push_remote(None, s("fork")), "fork");
-        assert_eq!(choose_push_remote(None, None), "origin");
+        // pushRemote → pushDefault → branch.<名前>.remote の順。
+        assert_eq!(
+            choose_push_remote([s("fork"), s("other"), s("third")]),
+            "fork"
+        );
+        assert_eq!(choose_push_remote([None, s("fork"), s("third")]), "fork");
+        assert_eq!(choose_push_remote([None, None, s("fork")]), "fork");
+        assert_eq!(choose_push_remote([None, None, None]), "origin");
         // フラグとして読まれる名前は飛ばす。
-        assert_eq!(choose_push_remote(s("-x"), s("fork")), "fork");
-        assert_eq!(choose_push_remote(s("-x"), None), "origin");
+        assert_eq!(choose_push_remote([s("-x"), s("fork"), None]), "fork");
+        assert_eq!(choose_push_remote([s("-x"), None, None]), "origin");
     }
 
     #[test]
