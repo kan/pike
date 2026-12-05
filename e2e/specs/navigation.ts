@@ -82,6 +82,7 @@ const CREATE_GIT_STATUS = {
   conflicted: [],
   ahead: 0,
   behind: 0,
+  hasUpstream: true,
 }
 
 describe('screenshots: worktree create dialog', () => {
@@ -129,6 +130,7 @@ const BRANCH_GIT_STATUS = {
   conflicted: [],
   ahead: 2,
   behind: 1,
+  hasUpstream: true,
 }
 
 const BRANCHES = {

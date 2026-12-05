@@ -27,6 +27,7 @@ import {
 } from '../../lib/tauri'
 import { useGitStore } from '../../stores/git'
 import { useProjectStore } from '../../stores/project'
+import { useSettingsStore } from '../../stores/settings'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useStatusMessageStore } from '../../stores/statusMessage'
 import { useTabStore } from '../../stores/tabs'
@@ -38,12 +39,25 @@ const { isActiveFile } = useActiveFile()
 
 const gitStore = useGitStore()
 const projectStore = useProjectStore()
+const settings = useSettingsStore()
 const tabStore = useTabStore()
 const sidebar = useSidebarStore()
 const statusMessage = useStatusMessageStore()
 
 const { workingPath, openWorkingFile, discardFile, unstageFile } = useGitFileActions()
-const commitView = ref<'list' | 'graph'>('list')
+// 履歴の表示（#692）。開いたときの表示は設定の `gitLogView` で決める。`remember` のときは
+// 最後に切り替えた表示を使う。最後の表示は設定が `remember` でなくても覚えておく
+// （あとで `remember` に変えたときに、その時点の好みから始められる）。マシンローカル
+// なので同期しない（グラフの幅 `GRAPH_WIDTH_KEY` と同じ扱い）。
+const LAST_LOG_VIEW_KEY = 'pike:git-log-view'
+type CommitView = 'list' | 'graph'
+function initialCommitView(): CommitView {
+  const pref = settings.gitLogView
+  if (pref !== 'remember') return pref
+  // まだ一度も切り替えていなければ、この設定ができる前と同じリストで開く。
+  return loadJson<unknown>(LAST_LOG_VIEW_KEY, 'list') === 'graph' ? 'graph' : 'list'
+}
+const commitView = ref<CommitView>(initialCommitView())
 const initializing = ref(false)
 
 async function onInit() {
@@ -165,11 +179,13 @@ const { start: onGraphResizeStart } = useDragResize({
 
 function switchToGraph() {
   commitView.value = 'graph'
+  saveJson(LAST_LOG_VIEW_KEY, 'graph')
   gitStore.refreshLog(true)
 }
 
 function switchToList() {
   commitView.value = 'list'
+  saveJson(LAST_LOG_VIEW_KEY, 'list')
   gitStore.refreshLog(false)
 }
 
@@ -609,7 +625,9 @@ function looksBinary(content: string): boolean {
 function refreshIfActive() {
   if (sidebar.activePanel === 'git' && projectStore.currentProject) {
     gitStore.refreshStatus()
-    gitStore.refreshLog()
+    // 取得の範囲（一覧かグラフか）はストアが覚えているので、表示に合わせて渡す（#692）。
+    // 渡さないと、グラフで開いたときに一覧の範囲の履歴が並ぶ。
+    gitStore.refreshLog(commitView.value === 'graph')
     gitStore.fetchInBackground()
   }
 }

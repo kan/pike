@@ -26,6 +26,10 @@ pub struct GitStatusResult {
     pub conflicted: Vec<GitFileChange>,
     pub ahead: u32,
     pub behind: u32,
+    /// Whether the branch has an upstream (`# branch.upstream`, #692). Without
+    /// one `ahead` stays 0 however many commits there are, so the push button
+    /// reads this instead and pushes with `--set-upstream`.
+    pub has_upstream: bool,
     /// A rebase/merge/… that git stopped in the middle of (#222). `None` when
     /// the tree is not in the middle of one.
     pub operation: Option<GitOperation>,
@@ -471,12 +475,15 @@ fn parse_status(output: &str) -> GitStatusResult {
     let mut conflicted = Vec::new();
     let mut ahead: u32 = 0;
     let mut behind: u32 = 0;
+    let mut has_upstream = false;
 
     for line in output.lines() {
         if let Some(oid) = line.strip_prefix("# branch.oid ") {
             head = oid.to_owned();
         } else if let Some(head) = line.strip_prefix("# branch.head ") {
             branch = head.to_owned();
+        } else if line.starts_with("# branch.upstream ") {
+            has_upstream = true;
         } else if let Some(rest) = line.strip_prefix("# branch.ab ") {
             // Format: "# branch.ab +N -M"
             let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -553,6 +560,7 @@ fn parse_status(output: &str) -> GitStatusResult {
         conflicted,
         ahead,
         behind,
+        has_upstream,
         operation: None,
     }
 }
@@ -1550,7 +1558,49 @@ pub enum FetchOption {
 pub enum PushOption {
     ForceWithLease,
     Tags,
+    /// メニューの「`git push -u origin HEAD`」。宛先は表記どおり `origin` に固定する。
     SetUpstream,
+    /// 上流の無いブランチを push ボタンで押したとき（#692）。**上流が無いかは push の直前に
+    /// ここで確かめ直す**（`auto_upstream_remote`）。フロントの判断は 10 秒ごとのポーリングの
+    /// 値なので、ターミナルで追跡済みのブランチへ切り替えた直後だと古い。上流があるか
+    /// detached なら素の `git push` にする。`<remote>` は素の `git push` が選ぶのと同じ順で
+    /// 決める（`origin` に固定すると、fork へ push する設定の人のブランチが、書き込めない
+    /// 元のリポジトリへ向かう）。
+    AutoUpstream,
+}
+
+/// 上流を張る push の宛先。候補は `branch.<名前>.pushRemote` → `remote.pushDefault` →
+/// `branch.<名前>.remote` の順に渡す（素の `git push` が push 先を選ぶ順）。どれも無ければ
+/// `origin`。`-` で始まる名前は位置引数に置くとフラグとして読まれるので採らない。
+fn choose_push_remote(candidates: impl IntoIterator<Item = Option<String>>) -> String {
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|r| !r.is_empty() && !r.starts_with('-'))
+        .unwrap_or_else(|| "origin".to_owned())
+}
+
+/// `AutoUpstream` の宛先。上流を張らない（素の push にする）ときは `None`。
+fn auto_upstream_remote(shell: &ShellConfig, root: &str) -> Option<String> {
+    let get = |args: &[&str]| {
+        run_git(shell, root, args)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    };
+    // 値が無いと `git config --get` は exit 1 で失敗するので、`ok()` で「無い」に倒す。
+    // detached HEAD では `symbolic-ref -q` が失敗する（`HEAD` をブランチ名に解けない）。
+    let branch = get(&["symbolic-ref", "--short", "-q", "HEAD"])?;
+    let config = |key: &str| get(&["config", "--get", &format!("branch.{branch}.{key}")]);
+    // `# branch.upstream`（`hasUpstream`）と同じく、`branch.<名前>.merge` の有無で見る。
+    if config("merge").is_some() {
+        return None;
+    }
+    Some(choose_push_remote([
+        config("pushRemote"),
+        get(&["config", "--get", "remote.pushDefault"]),
+        config("remote"),
+    ]))
 }
 
 #[tauri::command]
@@ -1560,22 +1610,22 @@ pub async fn git_push(
     options: Option<Vec<PushOption>>,
 ) -> Result<GitNetworkResult, String> {
     tokio::task::spawn_blocking(move || {
-        let mut args = vec!["push"];
         // `--set-upstream` needs an explicit destination, and it has to come
-        // after the flags. `origin` matches what the rest of the module assumes
-        // (see `git_remote_url`); HEAD resolves to the current branch.
-        let mut destination: &[&str] = &[];
+        // after the flags. HEAD resolves to the current branch. Declared before
+        // `args` because `args` borrows it.
+        let mut upstream_remote: Option<String> = None;
+        let mut args = vec!["push"];
         for opt in options.unwrap_or_default() {
             match opt {
                 PushOption::ForceWithLease => args.push("--force-with-lease"),
                 PushOption::Tags => args.push("--tags"),
-                PushOption::SetUpstream => {
-                    args.push("--set-upstream");
-                    destination = &["origin", "HEAD"];
-                }
+                PushOption::SetUpstream => upstream_remote = Some("origin".to_owned()),
+                PushOption::AutoUpstream => upstream_remote = auto_upstream_remote(&shell, &root),
             }
         }
-        args.extend_from_slice(destination);
+        if let Some(remote) = &upstream_remote {
+            args.extend_from_slice(&["--set-upstream", remote, "HEAD"]);
+        }
         let run = run_git_network(&shell, &root, &args)?;
         Ok(GitNetworkResult::of(&args, run))
     })
@@ -2350,6 +2400,36 @@ branch refs/heads/main
         );
         assert!(wts[1].is_main, "the first working tree is main");
         assert_eq!(wts[1].branch.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn chooses_the_push_remote_like_git_push() {
+        let s = |v: &str| Some(v.to_owned());
+        // pushRemote → pushDefault → branch.<名前>.remote の順。
+        assert_eq!(
+            choose_push_remote([s("fork"), s("other"), s("third")]),
+            "fork"
+        );
+        assert_eq!(choose_push_remote([None, s("fork"), s("third")]), "fork");
+        assert_eq!(choose_push_remote([None, None, s("fork")]), "fork");
+        assert_eq!(choose_push_remote([None, None, None]), "origin");
+        // フラグとして読まれる名前は飛ばす。
+        assert_eq!(choose_push_remote([s("-x"), s("fork"), None]), "fork");
+        assert_eq!(choose_push_remote([s("-x"), None, None]), "origin");
+    }
+
+    #[test]
+    fn parses_upstream_presence() {
+        // 上流の無いブランチには `# branch.upstream` も `# branch.ab` も出ない（#692）。
+        let none = parse_status("# branch.oid abc123\n# branch.head feature/x\n");
+        assert!(!none.has_upstream);
+        assert_eq!(none.ahead, 0);
+
+        let tracked = parse_status(
+            "# branch.oid abc123\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -0\n",
+        );
+        assert!(tracked.has_upstream);
+        assert_eq!(tracked.ahead, 2);
     }
 
     #[test]

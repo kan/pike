@@ -86,6 +86,7 @@ const GIT_STATUS = {
   conflicted: [],
   ahead: 2,
   behind: 1,
+  hasUpstream: true,
   operation: null,
 }
 
@@ -449,6 +450,7 @@ const FILE_TREE_STATUS = {
   conflicted: [],
   ahead: 0,
   behind: 0,
+  hasUpstream: true,
   operation: null,
 }
 

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- **upstream が未設定のブランチも、push ボタンで push できるようにした**：コミットが 1 つでもあれば push ボタンを強調表示します。押すと `git push -u origin HEAD` で upstream を設定して push します（`remote.pushDefault` などの push 先の設定があれば、そのリモートへ）。これまでは強調表示されず、押しても upstream が無いというエラーになっていました (#692)
+- **Git パネルの履歴を開いたときの表示を設定で選べるようにした**：設定の「Git パネルの履歴の表示（既定）」で、リスト・グラフ・切り替えを保持から選びます。既定は切り替えを保持で、最後に切り替えた表示を次も使います (#692)
+
 ## [0.76.0] - 2026-12-04
 
 ### Features

@@ -128,7 +128,13 @@ diff タブは `git-diff.md`、ブランチグラフとコミットタブは `gi
   - **原因の見分けは `lib/gitErrors.ts` の表が正本**（`classifyGitError`。文言は i18n の `git.err.*` / `git.errFix.*`）。当たらなければ案内を出さないだけなので、無理に当てに行かない。**表の並びが優先順位**で、理由はあのファイルの doc
 - SideBar の git マーカー（ahead/behind のドット）は、操作が止まっているときは赤い `!` を優先表示する。署名失敗の pull は競合 0・変更件数 0 なので、パネルを閉じているとバッジにもドットにも出ない
   - **ahead/behind は文字ではなくドット**（`MarkerInfo.kind`）。`↑↓` は 11px で見分けにくい。向きと件数はツールチップ（`title`）で読む
-- ahead/behind: `git status --porcelain=v2 --branch` の `# branch.ab` 行をパース。GitPanel コミットボタン下にテキスト表示、SideBar の pull/push ボタンを primary スタイルにする
+- ahead/behind: `git status --porcelain=v2 --branch` の `# branch.ab` 行をパース。GitPanel コミットボタン下にテキスト表示、SideBar の pull ボタンを behind で primary スタイルにする（push ボタンは次の項目の `needsPush`）
+- **上流の無いブランチ（#692。SourceTree の既定に寄せた）**: `# branch.upstream` 行の有無を `GitStatusResult.hasUpstream` で返す。上流が無いと `# branch.ab` も出ず `ahead` は常に 0 なので、**push ボタンの強調は `ahead` ではなく `gitStore.needsPush` を見る**（上流が無ければ、detached でなく、コミットが 1 つでもあり、origin がある（`remoteUrl`）とき真。remote が無いと押しても必ず失敗し、強調が消えなくなる）
+  - **押したときは `gitStore.push` が `auto-upstream` を足す**（`git push --set-upstream <remote> HEAD`）。**足すのはオプションを渡さない呼び出し（push ボタンとパレット）だけ**で、右クリックのメニューは表記どおりに走らせる（「`git push`」の項目は空の配列を渡して素の push にする）。detached HEAD には足さない（`HEAD` をブランチ名に解けない）。パスフレーズを聞いたあとのやり直しは元の引数で決め直す
+  - **上流が無いかは Rust の `auto_upstream_remote` が push の直前に確かめ直す**（`branch.<名前>.merge` の有無。`# branch.upstream` と同じ根拠）。上流があるか detached なら素の `git push` にする。フロントの `status` はポーリングの値なので、ターミナルで追跡済みのブランチへ切り替えた直後に押すと、それを信じて `-u` を付け、既存の上流を書き換えてしまう
+  - **`<remote>` は `branch.<名前>.pushRemote` → `remote.pushDefault` → `branch.<名前>.remote` → `origin` の順で決める**（`choose_push_remote`。素の `git push` と同じ順）。`origin` に固定すると、fork へ push する設定の人のブランチが書き込めない元のリポジトリへ向かう。メニューの「`-u origin HEAD`」（`set-upstream`）は表記どおり `origin` に固定のまま
+  - 強調の判定を `ahead` に戻さないこと。`ahead` は他にも未 push の印（`unpushedHashes`）や件数の表示が読んでいて、上流が無いときに 0 なのはそちらでは正しい
+- **履歴の初期表示（#692）**: 設定 `gitLogView`（`list` / `graph` / `remember`、既定 `remember`）。`remember` の最後の表示は `pike:git-log-view`（マシンローカル。グラフの幅と同じ扱い）で、設定が `remember` でなくても切り替えのたびに書く。まだ書いていなければリスト（設定ができる前の表示）で開く。**パネルを開いたときの `refreshLog` に表示を渡す**（取得の範囲はストアの `logAllMode` が覚えているので、渡さないとグラフに一覧の範囲の履歴が並ぶ）
 - コミットログは `%B`（全文）取得、一覧は1行目のみ表示、ホバーで全文ツールチップ
 - **日時は committer date（`%cI`、#396）。author date ではない。** git に「push した時刻」は
   無く、持っているのは変更を書いた時刻（author date）と、コミットオブジェクトを作った時刻

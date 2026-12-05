@@ -19,6 +19,11 @@ export interface GitStatusResult {
   conflicted: GitFileChange[]
   ahead: number
   behind: number
+  /**
+   * Whether the branch has an upstream (#692). Without one `ahead` stays 0, so
+   * the push button reads `needsPush` in the store rather than `ahead`.
+   */
+  hasUpstream: boolean
   /** A rebase/merge/… git stopped in the middle of (#222); null when idle. */
   operation: GitOperation | null
 }
@@ -95,7 +100,11 @@ export interface GitBlame {
  *  Rust `PullOption` / `PushOption` enums, which map them to git flags. */
 export type FetchOption = 'all' | 'tags'
 export type PullOption = 'rebase' | 'autostash' | 'ff-only'
-export type PushOption = 'force-with-lease' | 'tags' | 'set-upstream'
+/**
+ * `set-upstream` は宛先を `origin` に固定する（メニューの `-u origin HEAD`）。
+ * `auto-upstream` は宛先を git の push 先の設定から決める（#692。`gitStore.push` だけが足す）。
+ */
+export type PushOption = 'force-with-lease' | 'tags' | 'set-upstream' | 'auto-upstream'
 
 /**
  * リモートに触る git（fetch / pull / push）の結果（#384）。
