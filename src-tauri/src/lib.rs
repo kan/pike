@@ -1638,6 +1638,8 @@ pub fn run() {
              Move the Pike folder to a writable location."
         ));
     }
+    // 管理者として動くなら WebView2 のフォルダを分ける（#691）。ポータブル版の置き場を土台にするので後。
+    elevate::separate_webview_data(&mut context, standalone);
     // Before the window-state plugin loads its file into memory (#200): it writes
     // the whole cache back on every save, so pruning later would be undone.
     window_geom::prune_plugin_state(&context.config().identifier);
@@ -2218,7 +2220,9 @@ pub fn run() {
             agent_live::agent_live_session_resume_dir,
         ]))
         .build(context)
-        .expect("error while running tauri application")
+        // 設定のウィンドウ（main）は `setup` より前に作られ、ログもまだ開いていない。`expect` で
+        // panic すると、インストール版では何も残らずに消える（#691）。理由を出してから終わる。
+        .unwrap_or_else(|e| fatal_startup_error(&format!("Pike failed to start.\n\n{e}")))
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 // Tray "Quit" destroys windows without a CloseRequested, so this is

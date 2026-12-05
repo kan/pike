@@ -43,6 +43,64 @@ pub fn is_elevated() -> bool {
     is_process_elevated()
 }
 
+/// 管理者として動くプロセスの WebView2 のユーザーデータを置くフォルダ（local data の下）。
+const ELEVATED_LOCAL_DATA: &str = "elevated";
+
+/// **管理者として動くプロセスは、WebView2 のユーザーデータを別のフォルダに置く（#691）。**
+///
+/// WebView2 は、権限（整合性レベル）の違うプロセスどうしで 1 つのユーザーデータのフォルダを
+/// 共有させない。Tauri は Windows で webview のフォルダを local data（`app_local_data_dir`）に
+/// 固定するので、通常の Pike が動いているところへ管理者として開き直すと、昇格したプロセスの
+/// webview の生成が失敗する。設定のウィンドウ（main）は `setup` の前に作られるので、ログも
+/// 開かないまま終わり、利用者には「ウィンドウが消えた」としか見えない。
+///
+/// 動かすのは local data だけ（config・data・ログはそのまま）。プロジェクトの設定は同じものを
+/// 読み、ログは `app_log` が別の名前で同じフォルダに書く。**代償は localStorage が分かれること**:
+/// 管理者のウィンドウはフロントの設定（テーマ・フォント・シェル一覧など）を通常の Pike と共有しない。
+///
+/// **分けるのは「管理者として開き直したプロセス」（`--new-instance` かつ昇格）だけ。** 最初から
+/// 管理者で動かしている人（UAC を切っている・Administrator のアカウント）は全プロセスが同じ
+/// 権限なので共有でき、分けると更新した途端に今までの設定が消えたように見える。
+///
+/// `portable::apply` より後に呼ぶ（ポータブル版の置き場を土台にする）。
+pub fn separate_webview_data<R: tauri::Runtime>(context: &mut tauri::Context<R>, standalone: bool) {
+    if !standalone || !is_process_elevated() {
+        return;
+    }
+    let config = context.config_mut();
+    let default_local = std::path::PathBuf::from("$LOCALDATA").join(&config.identifier);
+    let current = config.app.app_directories_override.take();
+    config.app.app_directories_override = Some(elevated_overrides(current, default_local));
+}
+
+/// 今の上書き（`None` / ポータブル版の `Root`）に、local data だけを `elevated` の下へ動かす
+/// 指定を重ねる。`Root` は 1 つで全部を決める形なので、同じ置き場を個別の指定に展開してから
+/// local data だけを差し替える（Tauri の `Root` の規則：cache は `caches`、ログは `logs`）。
+///
+/// 上書きが無いときの土台（`default_local`）は `$LOCALDATA\{identifier}` で、Tauri が解決する
+/// （`app_local_data_dir` の既定と同じ場所）。環境変数を自分で読まないので、`LOCALAPPDATA` を
+/// 持たない環境でも分離が効き、ポータブル版の「データの置き場」の規則にも触れない。
+fn elevated_overrides(
+    current: Option<tauri::utils::config::AppDirectoriesOverride>,
+    default_local: std::path::PathBuf,
+) -> tauri::utils::config::AppDirectoriesOverride {
+    use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+    let mut dirs = match current {
+        Some(AppDirectoriesOverride::Root(root)) => AppDirectoryOverrides {
+            config: Some(root.clone()),
+            data: Some(root.clone()),
+            local_data: Some(root.clone()),
+            cache: Some(root.join("caches")),
+            log: Some(root.join("logs")),
+        },
+        Some(AppDirectoriesOverride::Directories(d)) => d,
+        None => AppDirectoryOverrides::default(),
+    };
+    let local = dirs.local_data.take().unwrap_or(default_local);
+    dirs.local_data = Some(local.join(ELEVATED_LOCAL_DATA));
+    AppDirectoriesOverride::Directories(dirs)
+}
+
 /// 昇格起動を許可するシェル種別。id の語彙は `types::shell_from_id` が単一の
 /// 出典で（#240）、ここは WSL とローカル Unix シェルを除外する（昇格は Windows 限定）。
 /// 判定は `types` の `is_windows_shell` に寄せてあるので、シェル種別が増えても
@@ -140,5 +198,44 @@ fn run_elevated(exe: &std::path::Path, params: &[String]) -> Result<(), String> 
             "elevation failed or was cancelled (code {})",
             ret.0 as isize
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+
+    #[test]
+    fn moves_only_local_data_for_the_installed_build() {
+        let base = PathBuf::from("$LOCALDATA").join("id");
+        let got = elevated_overrides(None, base.clone());
+        assert_eq!(
+            got,
+            AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+                local_data: Some(base.join("elevated")),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_the_portable_folder_for_everything_else() {
+        let root = PathBuf::from("P");
+        let got = elevated_overrides(
+            Some(AppDirectoriesOverride::Root(root.clone())),
+            PathBuf::from("unused"),
+        );
+        assert_eq!(
+            got,
+            AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+                config: Some(root.clone()),
+                data: Some(root.clone()),
+                local_data: Some(root.join("elevated")),
+                cache: Some(root.join("caches")),
+                log: Some(root.join("logs")),
+            })
+        );
     }
 }
