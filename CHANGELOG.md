@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - 依存ライブラリを更新した（bollard、codemirror、marked、vite ほか）
 - **serde_json クレートを 1.0.157 に上げた**：`RawValue` を Map から読むときに JSON を検査しない問題（RUSTSEC-2026-0649）を直した版です
+- **Raku のハイライトに使う codemirror-lang-raku を 0.5.1 に上げた**：heredoc の開始記法を消しても、本文が heredoc の色のまま残っていたのを直しました。その行をコメントにしたときなどに起きていました。大きなファイルを読み直す時間も少し短くなりました (#699)
 
 ## [0.77.0] - 2026-12-05
 
