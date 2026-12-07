@@ -35,6 +35,7 @@ bollard 経由の Docker API 連携、compose の探索、ログストリーム�
   2. `Docker::connect_with_http("tcp://127.0.0.1:2375")` — WSL2 dockerd
   3. `Docker::connect_with_http("tcp://127.0.0.1:2376")` — 同上。**2376 も平文の HTTP で試すだけで、TLS は張らない**（TLS を要求する dockerd には繋がらない）
 - macOS では 1 の `connect_with_local_defaults()` が Unix ソケット（`/var/run/docker.sock`）を掴むので、2 と 3 の TCP フォールバックは Windows のためだけに残っている
-- 各接続で `ping()` して到達確認（5 秒で打ち切り）、最初に成功したものを使う
+- 各接続で到達を確かめ（5 秒で打ち切り）、最初に成功したものを使う。1 は `ping()`、2 と 3 は `negotiate_version()` で確かめる
+  - **TCP の接続は API の版を交渉する。** `connect_with_http` に渡した版（`API_DEFAULT_VERSION`）は bollard 0.22 から `/vX.Y` のパスとして送られるので、それより古い dockerd は `_ping` には答えても、ほかの操作をすべて「client version too new」で断る。`negotiate_version()` は版を付けずに `/version` を問い合わせて低いほうに合わせる。1 の `*_defaults` は版を付けないので交渉は要らない。`verify_bollard.rs` も同じ形にしてある
 - Docker Desktop なしでも WSL2 の dockerd が TCP を公開していれば接続可能
 

@@ -16,11 +16,13 @@ async fn connect_docker() -> Result<Docker, String> {
         println!("    Connected via local defaults (named pipe / DOCKER_HOST)");
         return Ok(docker);
     }
-    // 2. TCP fallback for WSL2 dockerd
+    // 2. TCP fallback for WSL2 dockerd. Negotiate the API version: an explicit
+    //    version is sent as the path prefix (bollard 0.22), and an older daemon
+    //    rejects it (same as `connect_any` in `docker/mod.rs`)
     for port in [2375, 2376] {
         let url = format!("tcp://127.0.0.1:{}", port);
         if let Ok(docker) = Docker::connect_with_http(&url, 4, bollard::API_DEFAULT_VERSION)
-            && docker.ping().await.is_ok()
+            && let Ok(docker) = docker.negotiate_version().await
         {
             println!("    Connected via TCP 127.0.0.1:{}", port);
             return Ok(docker);
