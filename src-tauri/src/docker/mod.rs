@@ -309,6 +309,7 @@ pub async fn docker_start(
     docker
         .start_container(&container_id, None::<StartContainerOptions>)
         .await
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
@@ -321,6 +322,7 @@ pub async fn docker_stop(
     docker
         .stop_container(&container_id, None::<StopContainerOptions>)
         .await
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 

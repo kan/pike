@@ -1,8 +1,8 @@
 use bollard::Docker;
 use bollard::models::{ContainerCreateBody, ContainerSummary, HostConfig, PortBinding};
 use bollard::query_parameters::{
-    CreateContainerOptions, CreateImageOptions, InspectContainerOptions, ListContainersOptions,
-    RemoveContainerOptions, StartContainerOptions,
+    CreateContainerOptions, CreateImageOptions, InspectContainerOptions, InspectImageOptions,
+    ListContainersOptions, RemoveContainerOptions, StartContainerOptions,
 };
 use futures_util::TryStreamExt;
 use serde::Serialize;
@@ -30,7 +30,11 @@ pub struct TunnelInfo {
 }
 
 async fn ensure_socat_image(docker: &Docker) -> Result<(), String> {
-    if docker.inspect_image(SOCAT_IMAGE).await.is_ok() {
+    if docker
+        .inspect_image(SOCAT_IMAGE, None::<InspectImageOptions>)
+        .await
+        .is_ok()
+    {
         return Ok(());
     }
     let options = CreateImageOptions {
