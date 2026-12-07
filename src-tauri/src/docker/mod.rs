@@ -129,12 +129,15 @@ async fn connect_any() -> Result<Docker, String> {
     {
         return Ok(docker);
     }
+    // bollard 0.22 sends an explicit version as the `/vX.Y` path prefix, so a
+    // daemon older than `API_DEFAULT_VERSION` would answer `_ping` yet reject
+    // every call. `negotiate_version` probes `/version` unversioned and pins
+    // the lower of the two, which also serves as the reachability check.
     for port in [2375, 2376] {
         let url = format!("tcp://127.0.0.1:{port}");
         if let Ok(docker) = Docker::connect_with_http(&url, 4, bollard::API_DEFAULT_VERSION)
-            && tokio::time::timeout(ping_timeout, docker.ping())
-                .await
-                .is_ok_and(|r| r.is_ok())
+            && let Ok(Ok(docker)) =
+                tokio::time::timeout(ping_timeout, docker.negotiate_version()).await
         {
             return Ok(docker);
         }
@@ -309,6 +312,7 @@ pub async fn docker_start(
     docker
         .start_container(&container_id, None::<StartContainerOptions>)
         .await
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
@@ -321,6 +325,7 @@ pub async fn docker_stop(
     docker
         .stop_container(&container_id, None::<StopContainerOptions>)
         .await
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 

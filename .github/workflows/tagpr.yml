@@ -41,7 +41,7 @@ jobs:
 
       # キャッシュは使わない。別のワークフローが書いたキャッシュを、tagpr のジョブが
       # コミットするものに混ぜない
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: lts/*
 
