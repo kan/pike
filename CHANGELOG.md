@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.77.1] - 2026-12-08
+
 ### Changes
 
 - 依存ライブラリを更新した（bollard、codemirror、marked、vite ほか）
@@ -2076,6 +2078,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.77.1]: https://github.com/kan/pike/releases/tag/v0.77.1
 [0.77.0]: https://github.com/kan/pike/releases/tag/v0.77.0
 [0.76.0]: https://github.com/kan/pike/releases/tag/v0.76.0
 [0.75.0]: https://github.com/kan/pike/releases/tag/v0.75.0
