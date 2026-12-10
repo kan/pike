@@ -204,14 +204,25 @@ fn run_auth_status(
     project_root: &str,
     config_dir: Option<&str>,
 ) -> Option<AuthStatus> {
-    let env: Vec<(&str, &str)> = config_dir
-        .map(|d| ("CLAUDE_CONFIG_DIR", d))
-        .into_iter()
-        .collect();
+    let env = config_env(shell, config_dir);
     let (_code, stdout, _stderr) = shell
         .run_shell_line_env(project_root, &env, "claude auth status --json", CLI_TIMEOUT)
         .ok()?;
     parse_auth_status(&stdout)
+}
+
+/// `claude` を起動するときに前置する `CLAUDE_CONFIG_DIR`。
+///
+/// **既定の dir（`None`）でも、Windows のシェルでは変数を消す**（cmd の `set "VAR="`。#710）。
+/// cmd は Pike のプロセス環境を継ぐので、Pike が別の `CLAUDE_CONFIG_DIR` を持って起動して
+/// いると、既定の dir と解決したアカウント（申告された `~/.claude`）ではなくそちらで動く。
+/// POSIX のシェルでは空の値を渡すことになるので消さない（WSL は Pike の環境を継がない）。
+fn config_env<'a>(shell: &ShellConfig, config_dir: Option<&'a str>) -> Vec<(&'a str, &'a str)> {
+    match config_dir {
+        Some(d) => vec![("CLAUDE_CONFIG_DIR", d)],
+        None if !shell.is_posix() => vec![("CLAUDE_CONFIG_DIR", "")],
+        None => Vec::new(),
+    }
 }
 
 /// `.bashrc` がバナーを出すことがあるので、JSON の始まりから読む。
@@ -233,10 +244,7 @@ fn run_usage_cli(
     // `CLAUDE_CONFIG_DIR` はここで明示的に渡す（#225）。この経路は WSL では
     // `bash -c`（非対話・非ログイン）なので、ユーザーが `.bashrc` や `.envrc` で
     // 設定していても、渡さない限り既定の `~/.claude` のアカウントを見てしまう。
-    let env: Vec<(&str, &str)> = config_dir
-        .map(|d| ("CLAUDE_CONFIG_DIR", d))
-        .into_iter()
-        .collect();
+    let env = config_env(shell, config_dir);
     // **`claude auth status` は毎回、`/usage` と並べて走らせる**（#604）。サインインの期限は
     // あちらからしか取れない。2 つは互いの結果を使わないので、直列にすると更新ボタンを
     // 押した人が `auth status` のぶん（WSL で 0.7 秒ほど）余分に待つ。
@@ -396,10 +404,12 @@ pub(crate) fn get_rate_limits_soon(
     // モデル別の枠が mod の報告に無いため。
     //
     // **設定ディレクトリは CLI のキャッシュと同じ解決結果で引く**（アカウントの取り違えを
-    // 作らない）。既定の `~/.claude` で申告も無いプロジェクト（`native_override` が無い）は
+    // 作らない）。引く鍵は `native_override` ではなく `config_dir`（申告された既定の
+    // `~/.claude` でも入る。#710）。既定の dir の申告は上書きにしないので、`native_override`
+    // で引くと既定の dir のプロジェクトでは報告を拾えない。何も検出していないプロジェクトは
     // 対象外で、これまでどおり CLI だけになる。mod が動けば申告が届くので、そこで拾える。
     let reported = super::config::resolve(shell, project_root)
-        .native_override
+        .config_dir
         .and_then(|dir| crate::agent_hook::reported_usage(&install_key(shell), &dir))
         .filter(|r| now_epoch().saturating_sub(r.at) < REPORT_FRESH.as_secs());
     let cli = cli_rate_limits_soon(
@@ -500,9 +510,27 @@ fn cli_rate_limits_soon(
 #[cfg(test)]
 mod tests {
     use super::{
-        CacheEntry, ClaudeRateLimits, asks_for_login, needs_fetch, now_epoch, parse_usage_output,
-        window_kind,
+        CacheEntry, ClaudeRateLimits, asks_for_login, config_env, needs_fetch, now_epoch,
+        parse_usage_output, window_kind,
     };
+    use crate::types::ShellConfig;
+
+    /// 既定の dir では、Windows のシェルだけ継いだ変数を消す（#710）。
+    #[test]
+    fn the_default_dir_clears_an_inherited_variable_on_windows_shells() {
+        let wsl = ShellConfig::Wsl {
+            distro: "Ubuntu".to_owned(),
+        };
+        assert_eq!(
+            config_env(&wsl, Some("/home/kan/.claude-ai")),
+            vec![("CLAUDE_CONFIG_DIR", "/home/kan/.claude-ai")]
+        );
+        assert!(config_env(&wsl, None).is_empty());
+        assert_eq!(
+            config_env(&ShellConfig::Cmd, None),
+            vec![("CLAUDE_CONFIG_DIR", "")]
+        );
+    }
 
     fn entry(active: bool, age_secs: u64) -> CacheEntry {
         CacheEntry {

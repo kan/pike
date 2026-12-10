@@ -272,17 +272,10 @@ fn claude_accounts(env: &ShellConfig, project_root: Option<&str>) -> Vec<Account
     if let Some(root) = project_root {
         let resolved = config::resolve(env, root);
         if let Some(read) = resolved.read_path {
-            // **既定の `~/.claude` が申告されていても上書きとして扱わない**（ほかのアカウントと同じ
-            // 規則。`resolve` はそれも `native_override` に入れるが、再開で渡すと `.claude.json` の
-            // 置き場が変わる）。
-            let home = config::shell_home(env).map(|(native, _)| native);
-            let native_override = resolved.native_override.filter(|native| {
-                home.as_deref()
-                    .is_none_or(|home| !is_default_dir(env, home, native))
-            });
+            // 既定の `~/.claude` が申告されていても、`resolve` は上書きにしない（#710）。
             out.push(Account {
                 read,
-                native_override,
+                native_override: resolved.native_override,
                 email: resolved.account.and_then(|a| a.email),
                 current: true,
             });
@@ -347,7 +340,7 @@ fn collect_accounts(env: &ShellConfig, install: &str) -> Vec<Account> {
         if out.iter().any(|a| same_dir(env, &a.read, &read)) {
             continue;
         }
-        let overridden = !is_default_dir(env, &home_native, &native);
+        let overridden = !config::is_default_dir(env, &home_native, &native);
         out.push(Account {
             email: config::account_email(&read, overridden),
             native_override: overridden.then_some(native),
@@ -358,38 +351,11 @@ fn collect_accounts(env: &ShellConfig, install: &str) -> Vec<Account> {
     out
 }
 
-/// `native` が既定の `<ホーム>/.claude` か。
-fn is_default_dir(env: &ShellConfig, home: &str, native: &str) -> bool {
-    let default = format!("{}/.claude", home.trim_end_matches(['/', '\\']));
-    cwd_matches_root(env, native, &default)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{is_default_dir, same_dir};
+    use super::same_dir;
     use crate::types::ShellConfig;
     use std::path::Path;
-
-    #[test]
-    fn the_default_dir_is_the_one_next_to_home() {
-        let wsl = ShellConfig::Wsl {
-            distro: "Ubuntu".to_owned(),
-        };
-        assert!(is_default_dir(&wsl, "/home/kan", "/home/kan/.claude"));
-        assert!(is_default_dir(&wsl, "/home/kan/", "/home/kan/.claude/"));
-        assert!(!is_default_dir(&wsl, "/home/kan", "/home/kan/.claude-ai"));
-        let win = ShellConfig::Powershell;
-        assert!(is_default_dir(
-            &win,
-            r"C:\Users\kan",
-            r"c:\users\kan\.claude"
-        ));
-        assert!(!is_default_dir(
-            &win,
-            r"C:\Users\kan",
-            r"C:\Users\kan\.claude-ai"
-        ));
-    }
 
     #[test]
     fn windows_paths_fold_case_but_wsl_paths_do_not() {

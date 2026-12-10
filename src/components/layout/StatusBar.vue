@@ -179,15 +179,16 @@ const headlineTitle = computed(() => {
  * System-tray tooltip (#161): 畳んでいるあいだホバーで出る 1 行。トレイはプロセスに 1 つ
  * なので main ウィンドウだけが押す。
  *
- * **利用率を出せる先頭のエージェント**（`headline`）の 5h 枠を出し、無ければそのエージェントの
+ * **利用率を出せる先頭のエージェント**（`headline`）の 5h 枠を出す。5h 枠が無ければ週間枠
+ * （#710。本人確認を済ませた Ultra には 5h 枠が無い）、どちらも無ければそのエージェントの
  * トークン合計に落ちる。Rust がアプリ名を前置するので、ここは使用量の半分だけ。
  */
 const trayTooltip = computed(() => {
   const entry = agentHeadline.value ?? agentEntries.value[0]
   if (!entry?.usage) return ''
-  const session = entry.usage.meters.find((m) => m.kind === 'session')
-  if (session) {
-    return `${entry.agent.label} ${t('statusBar.rate5h')} ${session.usedPercent.toFixed(0)}%`
+  const [first] = summaryMeters(entry.usage)
+  if (first) {
+    return `${entry.agent.label} ${first.label} ${first.percent.toFixed(0)}%`
   }
   const total = entry.usage.total
   if (entry.usage.active && total && total.input + total.output > 0) {
@@ -578,6 +579,8 @@ onUnmounted(() => {
         <!-- ログインが切れていたら、利用率より先にそれを出す（#381。古い数字は出さない） -->
         <span v-if="agentsNeedingLogin.length" class="rate-warn">{{ t('agentStatus.loginRequiredShort') }}</span>
         <template v-else-if="headlineMeters.length">
+          <!-- 枠が 1 つだけなら並び順で読ませられないので、枠の名前を添える（#710。5h 枠の無い Ultra） -->
+          <span v-if="headlineMeters.length === 1" class="cc-rate-label">{{ headlineMeters[0].label }}</span>
           <template v-for="(m, i) in headlineMeters" :key="m.label">
             <span v-if="i" class="cc-rate-sep">/</span>
             <span :class="rateLevelClass(m.percent)">{{ m.percent.toFixed(0) }}%</span>
@@ -1073,6 +1076,11 @@ onUnmounted(() => {
 /* 5h と週の区切り。数字より落として、色付き（warn/danger）の数字を目立たせる。 */
 .cc-rate-sep {
   margin: 0 -2px;
+  color: var(--text-secondary);
+}
+
+/* 枠が 1 つのときの枠の名前。区切りと同じく数字より落とす。 */
+.cc-rate-label {
   color: var(--text-secondary);
 }
 
