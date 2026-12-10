@@ -253,6 +253,7 @@ pike/
 │   │   ├── useAgentMenu.ts    # エージェントの起動メニューの構成と再開一覧（#375。ターミナルの起動ボタンとタブバーの ▾ で共有）
 │   │   ├── useAgentNotice.ts  # エージェントの入力待ちを受けて通知する（#265）
 │   │   ├── useAgentRun.ts  # ターミナルで動くエージェントの状態を受けてタブへ写す（#437）
+│   │   ├── useProgramStatus.ts  # OSC 7501 の報告を受けてタブの印と知らせに使う（ターミナルごと、#711）
 │   │   ├── useKeyboardShortcuts.ts  useShortcutsModal.ts  useAboutModal.ts
 │   │   ├── useAppActions.ts  # ショートカットと macOS メニューが共有する動作の実体（#254）
 │   │   ├── useAppMenu.ts     # macOS のメニューバーからの操作を受ける（#254）
@@ -288,6 +289,7 @@ pike/
 │   │   ├── errorLog.ts        # フロントの例外をログファイルへ流す受け口と間引き（#415）
 │   │   ├── largeFile.ts       # 大きなファイルビューアの行のキャッシュとスクロールの計算（#630）
 │   │   ├── bell.ts            # ターミナルの BEL の音の間引き（ウィンドウの中のタブをまたいで 1 つ、#481）
+│   │   ├── programStatus.ts   # OSC 7501（Program Status Protocol）の解析とレコードの管理（純粋な関数、#711）
 │   │   ├── pikeDir.ts        # .pike/ の作成と .gitignore の設置（アップロードの置き場）
 │   │   ├── jsonc.ts          # コメント付き JSON の最小パーサ（tsconfig と .vscode/settings.json）
 │   │   ├── worktreeCreate.ts # worktree の作成先の解決と、持っていくファイルのパターンの読み取り（#478）

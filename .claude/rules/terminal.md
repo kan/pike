@@ -123,6 +123,45 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
   - **裏のタブ・別のプロジェクトのターミナルでも鳴らす**（Windows Terminal と同じ）。見えているかで絞らない
   - `system_beep` が同期の `fn` なのは、Tauri が同期のコマンドをメインスレッドで動かし、`NSBeep`（AppKit）の要件をそれで満たすため
 
+## プログラムの状態（OSC 7501、#711）
+
+ターミナルで動くプログラムが `OSC 7501` で書く状態（idle / working / done / blocked / error）を受ける。
+**仕様の読み方と、仕様が決めていない点の決め方は `lib/programStatus.ts` の doc が正本**、受け取ったあとの
+扱い（印・知らせ・mod との優先）は `composables/useProgramStatus.ts` の doc が正本。ここには規範だけ置く。
+
+- **レコードはターミナル（`TerminalTab.vue` のインスタンス）が持つ。** Rust にもストアにも置かない。
+  タブへ写すのは 1 件（`ProgramRecords.summary`）だけで、`TerminalTab.programStatus`（保存しない）
+- **不正な報告はレコードに触る前に丸ごと捨てる**（`parseOsc7501` が `null` を返す）。`msg` / `title` の
+  制御文字・解けない base64・不正な UTF-8・上限超えが当たる。**中身は信頼しない**: 文字列として
+  通知とツールチップに出すだけで、マークアップとして扱わない
+- **確認（`?`）への返事は `PROBE_REPLY` の固定の文字列だけ**。報告から来たものを pty へ書き戻さない
+- **寿命**: 新しいプロンプト（OSC 133 `A`）とシェルの終了で working / blocked / idle を落とし、done / error は
+  残す。RIS（`ESC c`）で全部消す。**bash（WSL / Git Bash）は `__pike_prompt` が OSC 133 `A` を出す**。他の
+  シェルは利用者のシェル統合が出さない限り届かない（印が次の報告まで残る）。シェルの子プロセスの終了は
+  見えないので、プログラムが落ちたあとはプロンプトの合図に頼る
+- **同梱の mod の報告（`agentRun`）があるあいだは、OSC 7501 を印にも知らせにも使わない**。判定は
+  `types/tab.ts` の `programStatusOf` / `programAlertOf` / `isTabWaiting` の 1 か所で、タブの印と
+  `useProgramStatus` の知らせが同じものを読む（**画面ごとに `agentRun` を見直さないこと**）。Claude Code が
+  自分でも OSC 7501 を書くようになったときに二重に知らせないため。hook だけの環境は出どころつきの
+  時刻（`useAgentNotice` の `noteNotice` / `recentlyNotified`）で、**どちらが先に来ても**あとのほうを出さない
+- **知らせは入力待ちの知らせと同じ経路と設定**（`useAgentNotice` の `alertTerminal`、`agentNotify`）。
+  done は `all` のときだけ。タブと状態ごとに `NOTIFY_MIN_INTERVAL_MS` に 1 回（仕様の「外への作用を間引く」）
+- **知らせと印の契機は「いま報告されたレコード」の状態の変化だけ**（`ProgramRecords.apply` が前の状態を
+  返す）。**要約（`summary`）の変化で判定しないこと**: プロンプトや `clear` で上位のレコードが消えると、
+  前から残っていた done / error が要約に浮かび、新しい出来事として知らせてしまう
+- **done / error の「まだ見ていない」印は `programAlert` に分けて持つ**（`clearTabMarks` が下ろす）。
+  `programStatus` は置き換わるまで残るので、それをそのまま印にすると見たあとも消えない。印は**立てた
+  レコードそのもの**を持つ（ツールチップはそれを出す）。同じ id が次の報告を出したら下ろす
+- **blocked の待ちの印はタブを見ても下りない**（`isTabWaiting` が `programStatus` の状態を読む）。
+  `agentRun.phase` の `waiting` と同じく「今そうなっている」印で、プログラムが次の状態を報告するか、
+  プロンプトの合図で落ちるまで続く。見れば下りるのはプロジェクトの緑のドット（`awaitingInput`）のほうだけ
+- **入力待ちの印（`awaitingInput`）は自分が立てたものだけ下ろす**（`useProgramStatus` の
+  `markedAwaiting`）。hook も同じ印を立てるので、blocked が明けたことを理由に hook の印を消さない
+- **`agentRun` に写さない**（`AgentRun` はエージェントの状態で、流し込み先の判定 `looksLikeAgent` や
+  セッション一覧も読む。terraform の実行中をエージェントとして扱うことになる）
+- 見送ったもの: OSC 9;4 をルートのレコードへ写すこと（仕様の MAY）、子レコードのツリー表示、
+  タブの印での進み具合の表示（ツールチップの割合だけ）
+
 ## ターミナルの検索
 - **`@xterm/addon-search` を使う**。折り返した行の結合とスクロールバックの走査を自前で持たないため。見た目は `components/editor/FindBar.vue`（diff タブ・プレビューと共有）。キーの受け方は `shortcuts.md` の `Ctrl+F` の項
   - **アドオンは検索バーを開いたときに読み込み、閉じたら捨てる**（`openFind` / `closeFind`）。読み込んだままだと、検索を使わないタブでも出力のたびに再検索の確認が走る。開いたままのタブが隠れているあいだの再走査は止めていない

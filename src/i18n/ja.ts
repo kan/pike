@@ -523,7 +523,7 @@ export default {
   'settings.agentNotifyWaiting': '入力待ちのみ',
   'settings.agentNotifyAll': '完了も',
   'settings.agentNotifyHint':
-    'hook を登録したアカウントの Claude Code が入力を待ったとき、タスクバーのボタンを点滅させ、タブとプロジェクトに緑の点を付けます。見えているタブでは何もしません（Windows のみ）。',
+    'hook を登録したアカウントの Claude Code が入力を待ったとき、タスクバーのボタンを点滅させ、タブとプロジェクトに緑の点を付けます。OSC 7501 で状態を知らせるプログラムが入力を待ったときと、エラーで止まったときも同じです（終わったときは「完了も」を選んだときだけ）。見えているタブでは何もしません（Windows のみ）。',
   'settings.agentNotifyIdle': '待たせているだけの知らせも出す',
   'settings.agentNotifyIdleHint':
     'エージェントが 60 秒なにも受け取っていないときにも知らせます。長く動くサブエージェントの終わりを待っているあいだにも出るので、既定では出しません。オフのあいだは、タブとプロジェクトの点も付きません。',
@@ -533,6 +533,12 @@ export default {
   'agentNotice.waiting': '{agent} が入力を待っています',
   'agentNotice.idle': '{agent} が待機したままです',
   'agentNotice.done': '{agent} のターンが完了しました',
+  'programStatus.program': 'プログラム',
+  'programStatus.blocked': '{name} が入力を待っています',
+  'programStatus.done': '{name} が終わりました',
+  'programStatus.error': '{name} がエラーで止まりました',
+  'programStatus.working': '{name} が実行中です',
+  'programStatus.workingProgress': '{name} が実行中です（{progress}%）',
   'settings.agentHookOffer':
     'Claude Code の設定ディレクトリが見つかりました。\n\n{dirs}\n\nPike と連携する hook を登録しますか？\n登録すると、使用量・アカウント表示・セッション一覧が実際のアカウントのものになり、エージェントが入力を待ったときに通知が届きます。\n\n各ディレクトリの settings.json に hook を追加します。設定タブからいつでも解除できます。',
   'settings.agentHookPartial': 'hook を登録できませんでした: {dirs}',
