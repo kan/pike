@@ -31,7 +31,7 @@ case "$TARGET" in
     ARCHIVE="ripgrep-${VERSION}-${DL_TARGET}.zip"
     BIN="rg.exe"
     OUT_FILE="${OUT_DIR}/rg-${TARGET}.exe"
-    EXTRACT="unzip"
+    EXTRACT="zip"
     ;;
   *)
     ARCHIVE="ripgrep-${VERSION}-${DL_TARGET}.tar.gz"
@@ -56,9 +56,12 @@ echo "Downloading ripgrep ${VERSION} for ${TARGET} (${DL_TARGET})..."
 curl -fsSL -o "${TMP_DIR}/${ARCHIVE}" "$URL"
 
 SRC_DIR="ripgrep-${VERSION}-${DL_TARGET}"
+# zip は Windows 標準の tar.exe（bsdtar。zip を読める）で展開する。Git for Windows 2.56 の
+# Git Bash は `unzip` を同梱しておらず、Git Bash の `tar`（GNU tar）は zip を読めない（#715）。
+# 引数のパスは MSYS が Windows の形へ直して渡す。
 case "$EXTRACT" in
-  unzip) unzip -o "${TMP_DIR}/${ARCHIVE}" "${SRC_DIR}/${BIN}" -d "$TMP_DIR" ;;
-  tar)   tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR" "${SRC_DIR}/${BIN}" ;;
+  zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR" "${SRC_DIR}/${BIN}" ;;
+  tar) tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR" "${SRC_DIR}/${BIN}" ;;
 esac
 
 cp "${TMP_DIR}/${SRC_DIR}/${BIN}" "$OUT_FILE"
