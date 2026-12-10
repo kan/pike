@@ -523,7 +523,7 @@ export default {
   'settings.agentNotifyWaiting': 'Input needed',
   'settings.agentNotifyAll': 'Also when done',
   'settings.agentNotifyHint':
-    'Flashes the taskbar button and marks the tab and project with a green dot when Claude Code in a hooked account waits for input. Tabs you can already see stay silent (Windows only).',
+    'Flashes the taskbar button and marks the tab and project with a green dot when Claude Code in a hooked account waits for input. The same happens when a program that reports its status with OSC 7501 waits for input or stops with an error (and, with "Also when done", when it finishes). Tabs you can already see stay silent (Windows only).',
   'settings.agentNotifyIdle': 'Also notify when merely idle',
   'settings.agentNotifyIdleHint':
     'Also notifies when the agent has had no input for 60 seconds. That fires while you wait for a long-running subagent too, so it is off by default. While off, the tab and project dots stay off as well.',
@@ -533,6 +533,12 @@ export default {
   'agentNotice.waiting': '{agent} is waiting for input',
   'agentNotice.idle': '{agent} is still idle',
   'agentNotice.done': '{agent} finished its turn',
+  'programStatus.program': 'A program',
+  'programStatus.blocked': '{name} is waiting for input',
+  'programStatus.done': '{name} has finished',
+  'programStatus.error': '{name} stopped with an error',
+  'programStatus.working': '{name} is running',
+  'programStatus.workingProgress': '{name} is running ({progress}%)',
   'settings.agentHookOffer':
     'Found Claude Code config directories:\n\n{dirs}\n\nRegister hooks so Claude Code talks to Pike?\nUsage, account and session history then follow the real account, and you get a notification when an agent waits for input.\n\nThis adds hooks to each settings.json. You can remove them from the Settings tab at any time.',
   'settings.agentHookPartial': 'Could not register the hook in: {dirs}',

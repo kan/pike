@@ -13,12 +13,13 @@
  * ドラッグ関連のイベントは emit を定義していない。単一ルートなので、親が
  * `@dragstart` などを書けばそのままルート要素へ落ちる。
  */
-import { LoaderCircle, Pin, X } from 'lucide-vue-next'
+import { Check, LoaderCircle, Pin, X } from 'lucide-vue-next'
 import { computed } from 'vue'
+import { programStatusText } from '../../composables/useProgramStatus'
 import { useI18n } from '../../i18n'
 import { tabImageIcon } from '../../lib/tabIcons'
 import { tabDisplayTitle } from '../../lib/tabTitle'
-import { isAgentWaiting, type Tab } from '../../types/tab'
+import { isTabWaiting, programAlertOf, programStatusOf, type Tab } from '../../types/tab'
 import TabIcon from './TabIcon.vue'
 
 const props = defineProps<{
@@ -46,6 +47,27 @@ const { t } = useI18n()
  * ブラウザのタブで名前を消すと見分けが付かない。
  */
 const iconOnly = computed(() => props.tab.pinned && tabImageIcon(props.tab) !== null)
+
+/**
+ * OSC 7501 で報告された状態（#711）。mod の報告（`agentRun`）との優先は `programStatusOf` が決める。
+ */
+const program = computed(() => (props.tab.kind === 'terminal' ? programStatusOf(props.tab) : undefined))
+
+/** 実行中の印のツールチップ。無ければ印を出さない。 */
+const runningTitle = computed(() => {
+  if (props.tab.kind !== 'terminal') return undefined
+  if (props.tab.agentRun?.phase === 'running') return t('agent.runningTab')
+  if (program.value?.state === 'working') return programStatusText(program.value)
+  return undefined
+})
+
+/** done / error の「まだ見ていない」印（#711）。 */
+const alert = computed(() => {
+  if (props.tab.kind !== 'terminal') return undefined
+  // 印を立てたレコードを出す（要約はあとで別のレコードへ移りうる）。
+  const record = programAlertOf(props.tab)?.record
+  return record ? { kind: record.state, title: programStatusText(record) } : undefined
+})
 
 /**
  * タイトルが実際に切れているときだけ native のツールチップを出す（#198）。ホバーで属性を
@@ -89,20 +111,27 @@ function onTitleHover(e: MouseEvent) {
       ため（あちらは「何か出力があった」、こちらは「答えるまで進まない」）。
     -->
     <span
-      v-else-if="tab.kind === 'terminal' && isAgentWaiting(tab) && !active"
+      v-else-if="tab.kind === 'terminal' && isTabWaiting(tab) && !active"
       class="tab-activity-dot awaiting"
-      :title="t('agent.awaitingTab')"
+      :title="program?.state === 'blocked' ? programStatusText(program) : t('agent.awaitingTab')"
     />
     <!--
-      エージェントのターンが走っている（#437）。質問で待っているあいだもターンは
-      続いているので、入力待ちの印を先に見る。
+      エージェントのターンが走っている（#437）か、プログラムが working を報告している（#711）。
+      質問で待っているあいだもターンは続いているので、入力待ちの印を先に見る。
+    -->
+    <span v-else-if="runningTitle && !active" class="tab-running" :title="runningTitle">
+      <LoaderCircle :size="12" :stroke-width="2" class="spin" />
+    </span>
+    <!--
+      プログラムが done / error を報告した（#711）。タブを見れば下りる。done は形を変える
+      （ベルの点と同じ青なので、点にすると見分けられない）。
     -->
     <span
-      v-else-if="tab.kind === 'terminal' && tab.agentRun?.phase === 'running' && !active"
-      class="tab-running"
-      :title="t('agent.runningTab')"
+      v-else-if="alert && !active"
+      :class="alert.kind === 'done' ? 'tab-done' : 'tab-activity-dot error'"
+      :title="alert.title"
     >
-      <LoaderCircle :size="12" :stroke-width="2" class="spin" />
+      <Check v-if="alert.kind === 'done'" :size="12" :stroke-width="2.5" />
     </span>
     <span v-else-if="tab.kind === 'terminal' && tab.hasActivity && !active" class="tab-activity-dot" />
     <button v-if="!tab.pinned" class="tab-close" :title="t('tabs.close')" @click.stop="emit('close')">
@@ -189,6 +218,17 @@ function onTitleHover(e: MouseEvent) {
    言っていると読み取れるようにする。 */
 .tab-activity-dot.awaiting {
   background: var(--success);
+}
+
+/* OSC 7501 の error / done（#711）。ベル由来の青い点と見分ける。 */
+.tab-activity-dot.error {
+  background: var(--danger);
+}
+
+.tab-done {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--accent);
 }
 
 /* 実行中（#437）。ドットの 2 つは「まだ見ていない」印で、こちらは状態なので形を分ける。 */

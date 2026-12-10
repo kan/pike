@@ -29,6 +29,7 @@ import { windowFocused } from '../lib/window'
 import { useProjectStore } from '../stores/project'
 import { type AgentNotifyMode, useSettingsStore } from '../stores/settings'
 import { useTabStore } from '../stores/tabs'
+import type { TabOwner, TerminalTab } from '../types/tab'
 
 /** Rust の `AgentNotice`（`agent_hook.rs`）。 */
 interface AgentNotice {
@@ -109,22 +110,61 @@ async function handleNotice(notice: AgentNotice) {
   tabStore.markTabAwaiting(tab.id, waiting && !seen)
   if (seen || !shouldFlash(mode, notice.event, known)) return
 
+  // 同じ出来事をプログラムが OSC 7501 で先に知らせていた（#711）。
+  if (recentlyNotified(notice.ptyId, 'program')) return
+  noteNotice(notice.ptyId, 'agent')
+  // **文言はここで組む**（Rust は表示名も UI 言語も知らない）。
+  const body = t(BODY_KEYS[notice.event], { agent: agentName(notice.agent) })
+  await alertTerminal(tab, notice.ptyId, body, notice.event)
+}
+
+/** 知らせの出どころ。`agent` は hook と mod、`program` は OSC 7501（#711）。 */
+export type NoticeSource = 'agent' | 'program'
+
+/**
+ * 知らせを最後に出した時刻と出どころ（pty id ごと）。Claude Code が hook と OSC 7501 の
+ * 両方で同じ出来事を知らせうるので、**どちらが先に来ても**あとのほうを出さない（`recentlyNotified`）。
+ */
+const lastNotice = new Map<string, { at: number; source: NoticeSource }>()
+const MAX_REMEMBERED_PTYS = 64
+/** もう一方の出どころの知らせがこの時間内にあれば、同じ出来事とみなして出さない。 */
+export const NOTICE_OVERLAP_MS = 10_000
+
+/** この pty について、`source` の知らせを `NOTICE_OVERLAP_MS` 以内に出したか。 */
+export function recentlyNotified(ptyId: string, source: NoticeSource): boolean {
+  const last = lastNotice.get(ptyId)
+  return last?.source === source && Date.now() - last.at < NOTICE_OVERLAP_MS
+}
+
+/** 知らせを出したことを覚える。 */
+export function noteNotice(ptyId: string, source: NoticeSource) {
+  // 入れ直して挿入順の末尾へ回し、古いものから捨てる（pty は閉じても知らせが来ないので、溜めない）。
+  lastNotice.delete(ptyId)
+  lastNotice.set(ptyId, { at: Date.now(), source })
+  if (lastNotice.size > MAX_REMEMBERED_PTYS) lastNotice.delete(lastNotice.keys().next().value as string)
+}
+
+/**
+ * タスクバーを点滅させ、設定が許せばデスクトップ通知を出す。**知らせるかの判断は呼び出し側**
+ * （ここは出し方だけ）。エージェントの知らせ（上）と OSC 7501（`useProgramStatus`、#711）が
+ * 共有する。
+ *
+ * `event` は #337 の調査用のログにだけ使う。
+ */
+export async function alertTerminal(tab: TerminalTab & TabOwner, ptyId: string, body: string, event: string) {
   await windowFlash().catch((e: unknown) => console.error('[agent-notice] flash failed:', e))
   if (!useSettingsStore().desktopNotify) return
-  // **文言はここで組む**（Rust は表示名も UI 言語も知らない）。見出しが「プロジェクト名 ＋
-  // タブ名」なのは、**通知が別プロジェクトのタブについても出る**ため（`terminalByPty` は
-  // パーク中も含む全部を引く）。押せばそこへ切り替わるので、行き先が読める必要がある。
-  // アプリ名は要らない（送信元の名前がトーストの上に既に出ている）。
-  const agent = agentName(notice.agent)
-  const body = t(BODY_KEYS[notice.event], { agent })
+  // 見出しが「プロジェクト名 ＋ タブ名」なのは、**通知が別プロジェクトのタブについても出る**
+  // ため（`terminalByPty` はパーク中も含む全部を引く）。押せばそこへ切り替わるので、行き先が
+  // 読める必要がある。アプリ名は要らない（送信元の名前がトーストの上に既に出ている）。
   const title = [projectNameOf(tab.projectId), tabDisplayTitle(tab)].filter(Boolean).join(' ')
   // #337 の調査用。見出しに別のプロジェクトの名前が出るという報告があり、ここまでの
   // 材料（どの pty から、どのタブを引いて、その持ち主が誰か）が合っているかを確かめる。
   // **原因が分かったら消す。** デバッグビルドのコンソールにしか出ない。
   if (import.meta.env.DEV) {
     console.info('[agent-notice]', {
-      pty: notice.ptyId,
-      event: notice.event,
+      pty: ptyId,
+      event,
       tabId: tab.id,
       tabTitle: tab.title,
       tabProject: tab.projectId,
@@ -134,7 +174,7 @@ async function handleNotice(notice: AgentNotice) {
   }
   // **プロジェクトも渡す（#334）。** 通知センターから数時間後に押されたとき、その pty は
   // もう無いことのほうが多い。そこまで分かっていればプロジェクトのウィンドウへは行ける。
-  await toastNotify(notice.ptyId, tab.projectId ?? null, title, body).catch((e: unknown) =>
+  await toastNotify(ptyId, tab.projectId ?? null, title, body).catch((e: unknown) =>
     console.error('[agent-notice] toast failed:', e),
   )
 }

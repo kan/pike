@@ -15,6 +15,7 @@ import {
   toMb,
   UploadTooLargeError,
 } from '../../composables/useImagePaste'
+import { useProgramStatus } from '../../composables/useProgramStatus'
 import { ptyRouter } from '../../composables/usePtyRouter'
 import { markTerminalOutput, registerTerminalPeek, unregisterTerminalPeek } from '../../composables/useTerminalPeek'
 import { attachUrlLinks } from '../../composables/useTerminalUrlLinks'
@@ -420,6 +421,15 @@ let modLoaded = false
 /** `SPAWN_STALL_MS` / `NO_OUTPUT_MS` の見張り（#459）。用が済んだら null。 */
 let spawnWatchdog: ReturnType<typeof setTimeout> | null = null
 let outputWatchdog: ReturnType<typeof setTimeout> | null = null
+/**
+ * OSC 7501 のレコード（#711）。**ターミナル（pty）に属する**ので、このコンポーネントと寿命を
+ * 共にする。別のウィンドウへ移したタブ（#469）では移動先で空から始まる（次の報告で戻る）。
+ * 確認への返事は起動を待つあいだも送る（`onData` と同じ宛先）。
+ */
+const programStatus = useProgramStatus(props.tabId, (data) => {
+  const target = ptyId ?? spawningId
+  if (target) ptyWrite(target, data).catch(() => {})
+})
 
 // --- 検索 ---------------------------------------------------------------------
 //
@@ -895,6 +905,21 @@ onMounted(async () => {
     return true
   })
 
+  // OSC 7501（Program Status Protocol、#711）。プログラムが報告した状態をタブの印と知らせに使う。
+  // 判断は `useProgramStatus` と `lib/programStatus.ts` の doc が正本。
+  terminal.parser.registerOscHandler(7501, programStatus.handleOsc)
+  // 新しいプロンプト（OSC 133 `A`）で working / blocked を落とす（仕様の MUST）。bash には
+  // 下の `__pike_prompt` が出させる。**飲み込まない**（他の誰かが読むかもしれない）。
+  terminal.parser.registerOscHandler(133, (data) => {
+    if (data === 'A' || data.startsWith('A;')) programStatus.dropTransient()
+    return false
+  })
+  // 全体のリセット（RIS = `ESC c`）でレコードを全部消す（仕様の規定）。xterm 自身のリセットも走らせる。
+  terminal.parser.registerEscHandler({ final: 'c' }, () => {
+    programStatus.reset()
+    return false
+  })
+
   // Track mouse-reporting state to decide whether the alt-screen app is an
   // interactive agent (keep prompt-inject available) or a plain editor (hide).
   // DECSET/DECRST private modes use `CSI ? Pm h|l`; re-read the canonical
@@ -959,6 +984,8 @@ onMounted(async () => {
     },
     (code) => {
       termRef_.write(`\r\n${t('terminal.exited', { code: String(code) })}\r\n`)
+      // プロセスの終了で working / blocked を落とす（OSC 7501、#711）。done / error は残る。
+      programStatus.dropTransient()
       tabStore.reportExit(props.tabId, code)
       const tab = terminalTab()
       if (tab) {
@@ -1090,7 +1117,8 @@ onMounted(async () => {
       // after the existing PROMPT_COMMAND so those run first on pristine state,
       // and save/restore `$?` as insurance for hooks appended after ours.
       const titleSetup =
-        '__pike_prompt() { local __pike_st=$?; printf \'\\e]0;%s\\a\\e]7;file://localhost%s\\a\' "${PWD##*/}" "$PWD"; return $__pike_st; }; ' +
+        // `ESC ] 133 ; A` はプロンプトの始まりの印（OSC 7501 のレコードの寿命に使う、#711）。
+        '__pike_prompt() { local __pike_st=$?; printf \'\\e]133;A\\a\\e]0;%s\\a\\e]7;file://localhost%s\\a\' "${PWD##*/}" "$PWD"; return $__pike_st; }; ' +
         'PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}__pike_prompt"; ' +
         'trap \'[[ "$BASH_COMMAND" == _* ]] || printf "\\e]0;%s\\a" "${BASH_COMMAND%% *}"\' DEBUG'
       initLines.push(titleSetup)

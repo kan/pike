@@ -8,6 +8,7 @@ import type { AgentSessionRef } from '../lib/agents'
 import { displayHost, formatLineRange } from '../lib/format'
 import { MANUAL_INDEX } from '../lib/manual'
 import { basename, normalizeSep, toRelativePath } from '../lib/paths'
+import type { ProgramAlert, ProgramRecord } from '../lib/programStatus'
 import { ptyIsBusy, ptyKill, waitSignalByPath } from '../lib/tauri'
 import { markTerminalHandedOff, stashIncomingTerminal, type TerminalScreen } from '../lib/terminalHandoff'
 import { windowFocused } from '../lib/window'
@@ -518,6 +519,7 @@ export const useTabStore = defineStore('tabs', () => {
     if (tab?.kind !== 'terminal') return
     tab.hasActivity = false
     tab.awaitingInput = false
+    tab.programAlert = undefined
   }
 
   /**
@@ -621,6 +623,19 @@ export const useTabStore = defineStore('tabs', () => {
     const tab = tabs.value.find((t) => t.id === tabId)
     if (tab?.kind !== 'terminal') return
     tab.agentRun = run
+  }
+
+  /** id でターミナルのタブを引く（`terminalByPty` の id 版）。 */
+  function terminalById(tabId: string): (TerminalTab & TabOwner) | null {
+    return tabs.value.find((t): t is TerminalTab & TabOwner => t.kind === 'terminal' && t.id === tabId) ?? null
+  }
+
+  /** OSC 7501 の状態と「まだ見ていない」印を置く（#711。`useProgramStatus`）。 */
+  function setProgramStatus(tabId: string, status: ProgramRecord | undefined, alert: ProgramAlert | undefined) {
+    const tab = terminalById(tabId)
+    if (!tab) return
+    tab.programStatus = status
+    tab.programAlert = alert
   }
 
   /** ターミナルのボタンから走らせたエージェントの起動行を覚える（#673。`TerminalTab.launchedCommand`）。 */
@@ -1682,6 +1697,8 @@ export const useTabStore = defineStore('tabs', () => {
     terminalByPty,
     markTabAwaiting,
     setAgentRun,
+    setProgramStatus,
+    terminalById,
     setLaunchedCommand,
     setAgentSession,
     clearAllAwaiting,

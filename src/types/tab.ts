@@ -1,4 +1,5 @@
 import type { AgentId, AgentSessionRef } from '../lib/agents'
+import type { ProgramAlert, ProgramRecord } from '../lib/programStatus'
 import type { ProjectPlatform } from '../lib/projectPaths'
 import type { DbTarget } from './db'
 
@@ -301,6 +302,27 @@ export function isAgentWaiting(tab: { awaitingInput?: boolean; agentRun?: AgentR
   return tab.awaitingInput === true || tab.agentRun?.phase === 'waiting'
 }
 
+type ProgramStatusFields = { agentRun?: AgentRun; programStatus?: ProgramRecord; programAlert?: ProgramAlert }
+
+/**
+ * 表示と知らせに使う OSC 7501 の状態（#711）。**同梱の mod の報告（`agentRun`）があるあいだは
+ * 使わない**（mod のほうが細かい）。この優先はここ 1 か所で決める（タブの印と
+ * `useProgramStatus` の知らせが同じものを読む）。
+ */
+export function programStatusOf(tab: ProgramStatusFields): ProgramRecord | undefined {
+  return tab.agentRun ? undefined : tab.programStatus
+}
+
+/** done / error の「まだ見ていない」印（#711）。`programStatusOf` と同じく `agentRun` があれば出さない。 */
+export function programAlertOf(tab: ProgramStatusFields): ProgramAlert | undefined {
+  return tab.agentRun ? undefined : tab.programAlert
+}
+
+/** タブに「待っている」印を出すか。エージェントの判定に、プログラムの blocked を足す。 */
+export function isTabWaiting(tab: ProgramStatusFields & { awaitingInput?: boolean }): boolean {
+  return isAgentWaiting(tab) || programStatusOf(tab)?.state === 'blocked'
+}
+
 export type TerminalTab = {
   id: string
   kind: 'terminal'
@@ -330,6 +352,20 @@ export type TerminalTab = {
    * 立てるのも下ろすのも `composables/useAgentRun.ts`。
    */
   agentRun?: AgentRun
+  /**
+   * このターミナルのプログラムが OSC 7501 で報告した状態のうち、タブに出す 1 件（#711。
+   * `ProgramRecords.summary`）。**セッションの保存には載せない**。立てるのも下ろすのも
+   * `composables/useProgramStatus.ts`。
+   *
+   * **`agentRun` があるあいだは表示にも知らせにも使わない**（同梱の mod の報告を優先する）。
+   */
+  programStatus?: ProgramRecord
+  /**
+   * OSC 7501 の done / error を受けた「まだ見ていない」印（#711）。`programStatus` は置き換わるか
+   * 消されるまで残るので、見たかどうかはこちらで持つ。`hasActivity` と同じくタブを見れば下りる。
+   * 同じ id が次の報告を出しても下りる（新しい実行が始まった）。
+   */
+  programAlert?: ProgramAlert
   /**
    * このタブで最後に動いていたエージェントのセッション（#437）。**セッションの保存に載り**、
    * 復元のとき `autoStart` の「続きから」をこの id の再開に置き換える（`lib/agents.ts` の

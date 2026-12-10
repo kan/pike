@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- **OSC 7501（Program Status Protocol）に対応した**：ターミナルのプログラムが知らせる実行中・入力待ち・エラー・完了を、非アクティブタブの印で示します。入力待ちとエラーはデスクトップ通知とタスクバーの点滅でも知らせます（完了は「完了も」のとき）。Pike の mod や hook を使えない SSH 先やコンテナの中のエージェント、Claude Code 以外のエージェントも、対応していれば同じように分かります (#711)
+
 ### Bug Fixes
 
 - **既定の `~/.claude` でアカウントを切り替えても、Claude のアカウントとレート制限が古いままになるのを直した**：`~/.claude` の中の古い `.claude.json` を読んでいました。Claude Code が使うのは隣の `~/.claude.json` です。利用率とサインインの状態も、そのアカウントで取得していました (#710)
