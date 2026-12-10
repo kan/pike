@@ -86,6 +86,9 @@ paths:
 - **claude を起動する側には `CLAUDE_CONFIG_DIR` を明示的に渡す**。`bash -c`（非対話・非ログイン）
   で起動するので、渡さないと既定の `~/.claude` のアカウントで動き、ステータスバーが別アカウントの
   残量を出す
+  - **既定の dir（`native_override` が `None`）でも、Windows のシェルでは変数を消す**（`rate.rs` の
+    `config_env`。#710）。cmd は Pike のプロセス環境を継ぐので、Pike が別の値を持って起動していると
+    そちらで動く。POSIX のシェルでは消さない（空の値を渡すことになる）
   - **WSL では `Command::env` が効かない**（`wsl.exe` という Windows プロセスにしか付かず distro の
     中へ渡らない）。bash に渡す行の頭で代入する。シェル別のクォート（bash の `VAR=v cmd` と cmd の
     `set "VAR=v" && cmd`）は `types.rs` の `run_shell_line_env` に集約してある。呼び出し側で前置を
