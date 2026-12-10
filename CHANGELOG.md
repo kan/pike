@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- **既定の `~/.claude` でアカウントを切り替えても、Claude のアカウントとレート制限が古いままになるのを直した**：`~/.claude` の中の古い `.claude.json` を読んでいました。Claude Code が使うのは隣の `~/.claude.json` です。利用率とサインインの状態も、そのアカウントで取得していました (#710)
+- **5 時間枠の無いアカウントで、ステータスバーの利用率がどの枠の値か分からなかったのを直した**：片方の枠しか無いときは `週間 3%` のように枠の名前を添えます。トレイのツールチップも、5 時間枠が無ければ週間枠の利用率を出します (#710)
+
 ## [0.77.1] - 2026-12-08
 
 ### Changes

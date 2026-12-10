@@ -160,7 +160,8 @@ doc（飛び先の 3 段）。ここには規範だけ置く。
   付けないと、開いたターミナルが見ているアカウントで `--resume` を探して見つからない）。値は
   `LiveSessionList.configOverride`（そのシェルから見た形）で、**既定の `~/.claude` には付けない**
   （付けると `.claude.json` の置き場が隣から中へ変わる。今のプロジェクトのアカウントも、申告が `~/.claude`
-  を指していれば付けない＝`is_default_dir`）。シェルごとの書き方は `types/tab.ts` の `withEnv`
+  を指していれば付けない＝`config::resolve` が上書きにしない。`.envrc` かシェルの環境変数が `$HOME/.claude` を
+  明示しているときだけ付ける。`agent-hook.md` の #710）。シェルごとの書き方は `types/tab.ts` の `withEnv`
   - **既知の隙間**: 既定のアカウントのセッションを、シェルの rc が別の `CLAUDE_CONFIG_DIR` を export している
     環境で再開すると、その値を継いで `--resume` が見つからない。変数を外す 1 行（`env -u` / `Remove-Item Env:`）を
     シェルごとに足す手はあるが、報告が来てから

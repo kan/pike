@@ -396,10 +396,12 @@ pub(crate) fn get_rate_limits_soon(
     // モデル別の枠が mod の報告に無いため。
     //
     // **設定ディレクトリは CLI のキャッシュと同じ解決結果で引く**（アカウントの取り違えを
-    // 作らない）。既定の `~/.claude` で申告も無いプロジェクト（`native_override` が無い）は
+    // 作らない）。引く鍵は `native_override` ではなく `config_dir`（申告された既定の
+    // `~/.claude` でも入る。#710）。既定の dir の申告は上書きにしないので、`native_override`
+    // で引くと既定の dir のプロジェクトでは報告を拾えない。何も検出していないプロジェクトは
     // 対象外で、これまでどおり CLI だけになる。mod が動けば申告が届くので、そこで拾える。
     let reported = super::config::resolve(shell, project_root)
-        .native_override
+        .config_dir
         .and_then(|dir| crate::agent_hook::reported_usage(&install_key(shell), &dir))
         .filter(|r| now_epoch().saturating_sub(r.at) < REPORT_FRESH.as_secs());
     let cli = cli_rate_limits_soon(

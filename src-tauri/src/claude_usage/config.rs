@@ -18,7 +18,8 @@
 
 use crate::cache::ProbeRegistry;
 use crate::types::{
-    ShellConfig, install_key, wsl_home_cached, wsl_home_subdir_cached, wsl_native_to_unc,
+    ShellConfig, cwd_matches_root, install_key, wsl_home_cached, wsl_home_subdir_cached,
+    wsl_native_to_unc,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,12 @@ pub struct ClaudeConfig {
     /// （`rate.rs`・エージェントチャット）が export する値で、Windows から読むための
     /// ものではない。
     pub native_override: Option<String>,
+    /// 検出した（申告・`.envrc`・シェルの環境変数）設定ディレクトリの、シェルから見た形。
+    /// **上書きにしなかった既定の `~/.claude` の申告でも入る**。何も検出していなければ `None`。
+    /// mod の報告（`agent_hook::reported_usage`）を引く鍵で、`native_override` と分けて持つ
+    /// （#710）。報告は既定の dir で動くセッションからも `~/.claude` の名前で届くので、
+    /// `native_override` で引くと既定の dir のプロジェクトでは報告を拾えない。
+    pub config_dir: Option<String>,
     /// Pike（Windows プロセス）が読めるパス。WSL なら `\\wsl.localhost\…` の UNC。
     pub read_path: Option<PathBuf>,
     /// `read_path` の `.claude.json` にログインしているアカウント。
@@ -274,43 +281,114 @@ fn home_and_envrc(shell: &ShellConfig, project_root: &str) -> (Option<String>, O
 
 fn resolve_uncached(shell: &ShellConfig, project_root: &str) -> ClaudeConfig {
     let (home, envrc_path) = home_and_envrc(shell, project_root);
-    let from_envrc = || {
+    // `.envrc` → シェルの環境変数。どちらも利用者が明示した値で、起動前の予測。
+    let predict = || {
         envrc_path
+            .as_deref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| envrc_value(&text).and_then(|v| expand_value(v, home.as_deref())))
+            .or_else(|| shell_env_value(shell).and_then(|v| expand_value(&v, home.as_deref())))
     };
     // 申告（#299）が最優先。**これだけが「実際に走った claude が見ていた場所」**で、
     // 残りの 2 つは起動前の予測（起動ラッパーがシェル関数で被せる構成では、どちらも
     // 空になる）。展開は通さない: hook が渡してくるのは既に解決済みの絶対パス。
-    let native = crate::agent_hook::declared_config_dir(shell, project_root)
-        .or_else(from_envrc)
-        .or_else(|| shell_env_value(shell).and_then(|v| expand_value(&v, home.as_deref())));
+    let declared = crate::agent_hook::declared_config_dir(shell, project_root);
+    let from_declaration = declared.is_some();
+    let native = declared.or_else(predict);
 
     // 実在を確認できたときだけ採用する。読めない値を `native_override` に残すと、
     // `claude` を起動する側がそれを export して別の場所を作らせてしまう。
-    let overridden =
+    let detected =
         native.and_then(|native| readable_dir(shell, &native).map(|read| (native, read)));
-
-    let (native_override, read_path) = match overridden {
-        Some((native, read)) => (Some(native), Some(read)),
-        None => (
-            None,
-            match shell {
-                ShellConfig::Wsl { distro } => wsl_home_subdir_cached(shell, distro, ".claude"),
-                _ => home.map(|p| PathBuf::from(p).join(".claude")),
-            },
-        ),
+    // 既定の dir を明示しているか。申告からは分からない（`classify` の doc）ので、予測を
+    // 見る。予測から来た値なら明示そのもの。シェルを起こしうるので、要るときだけ引く。
+    let explicit_default = || {
+        !from_declaration
+            || predict().is_some_and(|p| {
+                home.as_deref()
+                    .is_some_and(|h| is_default_dir(shell, h, &p))
+            })
     };
-    let read = read_path
+    let dirs = classify(
+        shell,
+        home.as_deref(),
+        detected,
+        explicit_default,
+        || match shell {
+            ShellConfig::Wsl { distro } => wsl_home_subdir_cached(shell, distro, ".claude"),
+            _ => home.as_deref().map(|p| PathBuf::from(p).join(".claude")),
+        },
+    );
+    let read = dirs
+        .read_path
         .as_deref()
-        .and_then(|dir| read_account(dir, native_override.is_some()));
+        .and_then(|dir| read_account(dir, dirs.native_override.is_some()));
     ClaudeConfig {
         // 読めて、かつアカウントが無いときだけ「ログアウト済み」と言える。
         logged_out: matches!(read, Some(None)),
         account: read.flatten(),
-        native_override,
-        read_path,
+        native_override: dirs.native_override,
+        config_dir: dirs.config_dir,
+        read_path: dirs.read_path,
     }
+}
+
+/// 解決した設定ディレクトリの 3 つの形（`ClaudeConfig` の同名のフィールド）。
+#[derive(Debug, PartialEq)]
+struct Dirs {
+    native_override: Option<String>,
+    config_dir: Option<String>,
+    read_path: Option<PathBuf>,
+}
+
+/// 検出した設定ディレクトリ（`detected`。シェルから見た形と読めるパスの対）を、上書きか
+/// どうかで振り分ける。`default_read` は既定の dir の読めるパス（検出が無いときだけ呼ぶ）。
+///
+/// **申告された dir が既定の `<ホーム>/.claude` なら、上書きとして扱わない**（#710）。
+/// 申告は transcript の場所から dir を取るので、既定の dir で動くセッションも
+/// `~/.claude` を申告してくる。上書き扱いにすると、`.claude.json` を隣ではなく
+/// `~/.claude/.claude.json` から読み（過去に `CLAUDE_CONFIG_DIR=$HOME/.claude` で起動した
+/// 名残が別のアカウントのまま残っていることがある）、`claude` を起動する側もその値を
+/// `CLAUDE_CONFIG_DIR` に渡して、そのファイルのログインで動く。
+///
+/// **`.envrc` かシェルの環境変数が `$HOME/.claude` を明示していれば上書きのまま**
+/// （`explicit_default` が真を返す）。そのときの claude は実際に `~/.claude/.claude.json` を
+/// 読むので、隣を読むと端末の claude と別のアカウントを出す。申告だけからはこの 2 つを
+/// 区別できない。`explicit_default` は検出した dir が既定のときだけ呼ぶ。
+///
+/// `config_dir` は検出があったときだけ入れる。何も検出していないプロジェクトで既定の dir の
+/// 報告を引くと、起動ラッパーが別の dir を被せている構成で別のアカウントの値を重ねうる
+/// （その構成でも mod が動けば申告が届き、そこから引ける）。
+fn classify(
+    shell: &ShellConfig,
+    home: Option<&str>,
+    detected: Option<(String, PathBuf)>,
+    explicit_default: impl FnOnce() -> bool,
+    default_read: impl FnOnce() -> Option<PathBuf>,
+) -> Dirs {
+    match detected {
+        Some((native, read)) => {
+            let is_default = home.is_some_and(|h| is_default_dir(shell, h, &native));
+            let overridden = !is_default || explicit_default();
+            Dirs {
+                native_override: overridden.then(|| native.clone()),
+                config_dir: Some(native),
+                read_path: Some(read),
+            }
+        }
+        None => Dirs {
+            native_override: None,
+            config_dir: None,
+            read_path: default_read(),
+        },
+    }
+}
+
+/// `native` が既定の `<ホーム>/.claude` か（どちらもシェルから見た形）。比べ方は
+/// `cwd_matches_root`（Windows は大小と区切りを区別せず、WSL は区別する）。
+pub(crate) fn is_default_dir(shell: &ShellConfig, home: &str, native: &str) -> bool {
+    let default = format!("{}/.claude", home.trim_end_matches(['/', '\\']));
+    cwd_matches_root(shell, native, &default)
 }
 
 /// キャッシュした解決 1 件。
@@ -404,7 +482,137 @@ pub(crate) fn account_email(dir: &Path, overridden: bool) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClaudeAccount, ClaudeJson, envrc_value, expand_value};
+    use super::{
+        ClaudeAccount, ClaudeJson, Dirs, classify, envrc_value, expand_value, is_default_dir,
+        read_account,
+    };
+    use crate::types::ShellConfig;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_default_dir_is_the_one_next_to_home() {
+        let wsl = ShellConfig::Wsl {
+            distro: "Ubuntu".to_owned(),
+        };
+        assert!(is_default_dir(&wsl, "/home/kan", "/home/kan/.claude"));
+        assert!(is_default_dir(&wsl, "/home/kan/", "/home/kan/.claude/"));
+        assert!(!is_default_dir(&wsl, "/home/kan", "/home/kan/.claude-ai"));
+        let win = ShellConfig::Powershell;
+        assert!(is_default_dir(
+            &win,
+            r"C:\Users\kan",
+            r"c:\users\kan\.claude"
+        ));
+        assert!(!is_default_dir(
+            &win,
+            r"C:\Users\kan",
+            r"C:\Users\kan\.claude-ai"
+        ));
+    }
+
+    /// 既定の dir が申告されても上書きにしない。報告を引く鍵には申告の値を残す（#710）。
+    #[test]
+    fn a_declared_default_dir_is_not_an_override() {
+        let wsl = ShellConfig::Wsl {
+            distro: "Ubuntu".to_owned(),
+        };
+        let read = PathBuf::from(r"\\wsl.localhost\Ubuntu\home\kan\.claude");
+        let dirs = classify(
+            &wsl,
+            Some("/home/kan"),
+            Some(("/home/kan/.claude".to_owned(), read.clone())),
+            || false,
+            || unreachable!("検出があれば既定の読み先は引かない"),
+        );
+        assert_eq!(
+            dirs,
+            Dirs {
+                native_override: None,
+                config_dir: Some("/home/kan/.claude".to_owned()),
+                read_path: Some(read),
+            }
+        );
+        let other = classify(
+            &wsl,
+            Some("/home/kan"),
+            Some(("/home/kan/.claude-ai".to_owned(), PathBuf::from("x"))),
+            || unreachable!("既定の dir でなければ明示かどうかは問わない"),
+            || None,
+        );
+        assert_eq!(
+            other.native_override.as_deref(),
+            Some("/home/kan/.claude-ai")
+        );
+    }
+
+    /// `.envrc` などで `$HOME/.claude` を明示していれば、既定の dir でも上書きのまま。
+    #[test]
+    fn an_explicit_default_dir_stays_an_override() {
+        let dirs = classify(
+            &ShellConfig::Wsl {
+                distro: "Ubuntu".to_owned(),
+            },
+            Some("/home/kan"),
+            Some(("/home/kan/.claude".to_owned(), PathBuf::from("x"))),
+            || true,
+            || None,
+        );
+        assert_eq!(dirs.native_override.as_deref(), Some("/home/kan/.claude"));
+    }
+
+    /// 検出が無ければ既定の dir。報告を引く鍵は持たない。
+    #[test]
+    fn without_a_detection_the_default_dir_is_used() {
+        let dirs = classify(
+            &ShellConfig::Wsl {
+                distro: "Ubuntu".to_owned(),
+            },
+            Some("/home/kan/"),
+            None,
+            || unreachable!("検出が無ければ明示かどうかは問わない"),
+            || Some(PathBuf::from("read")),
+        );
+        assert_eq!(
+            dirs,
+            Dirs {
+                native_override: None,
+                config_dir: None,
+                read_path: Some(PathBuf::from("read")),
+            }
+        );
+    }
+
+    /// 既定の dir が申告され、`~/.claude/.claude.json` に別のアカウントの古いファイルが
+    /// 残っていても、隣の `~/.claude.json` を読む（#710 の症状そのもの）。
+    #[test]
+    fn a_stale_claude_json_inside_the_default_dir_is_not_read() {
+        let home = std::env::temp_dir().join(format!("pike-config-{}", uuid::Uuid::new_v4()));
+        let dir = home.join(".claude");
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |path: PathBuf, email: &str| {
+            let json = serde_json::json!({ "oauthAccount": { "emailAddress": email } });
+            std::fs::write(path, json.to_string()).unwrap();
+        };
+        write(home.join(".claude.json"), "now@example.com");
+        write(dir.join(".claude.json"), "stale@example.com");
+
+        let shell = ShellConfig::Powershell;
+        let home_native = home.to_string_lossy().into_owned();
+        let native = dir.to_string_lossy().into_owned();
+        let dirs = classify(
+            &shell,
+            Some(&home_native),
+            Some((native, dir.clone())),
+            || false,
+            || None,
+        );
+        let read_path = dirs.read_path.unwrap();
+        let email = read_account(&read_path, dirs.native_override.is_some())
+            .flatten()
+            .and_then(|a| a.email);
+        std::fs::remove_dir_all(&home).ok();
+        assert_eq!(email.as_deref(), Some("now@example.com"));
+    }
 
     /// `.claude.json` の `oauthAccount` の実際のキー名（実ファイルから抜粋）。
     /// フィールド名と綴りが違うものがあるので、対応が崩れたら気付けるようにする。

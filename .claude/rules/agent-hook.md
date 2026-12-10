@@ -211,8 +211,19 @@ doc コメントが正本。issue の表題にある `CLAUDE_CONFIG_PATH` とい
   使う等）。プロジェクト単位の設定欄は作っていないので、気付ける場所は StatusBar のアカウント
   行（思っていたのと違うメールアドレスが出る）
 - **`.claude.json` の場所は 2 通り**。`CLAUDE_CONFIG_DIR` を設定していればその中、**既定では
-  `~/.claude` の中ではなく隣**の `~/.claude.json`（Windows・WSL の実機で確認）。設定
-  ディレクトリの中を先に見て、無ければ親を見る
+  `~/.claude` の中ではなく隣**の `~/.claude.json`（Windows・WSL の実機で確認）。上書きの有無で
+  場所を決め、フォールバックしない（`read_account` の doc）
+- **申告された dir が既定の `<ホーム>/.claude` なら上書きとして扱わない**（#710。`config.rs` の
+  `classify` と `is_default_dir`）。hook の申告は transcript の場所から取るので、既定の dir で
+  動くセッションも `~/.claude` を申告する。上書き扱いにすると `~/.claude/.claude.json`（過去に
+  `CLAUDE_CONFIG_DIR=$HOME/.claude` で起動した名残で、別のアカウントのまま残っていることがある）を
+  読み、`claude` を起動する側もその値を `CLAUDE_CONFIG_DIR` に渡して、そのログインで動く
+  - **`.envrc` かシェルの環境変数が `$HOME/.claude` を明示していれば上書きのまま**（そのときの
+    claude は実際に中の `.claude.json` を読む）。申告だけからはこの 2 つを区別できない
+  - mod の報告を引く鍵は `native_override` ではなく `ClaudeConfig::config_dir`（検出した dir。
+    上書きにしなかった既定の dir の申告でも入り、何も検出していなければ `None`）。分けないと
+    既定の dir のプロジェクトで報告を引けない。**検出が無いときに既定の dir で引かないこと**:
+    起動ラッパーが別の dir を被せている構成で、別のアカウントの報告を重ねる
 - アカウント（`.claude.json` の `oauthAccount`）は **`resolve` の中で一緒に読む**。あのファイルは
   Claude Code のカウンタ置き場でもあって数十 KB あり、稼働中は数十秒ごとに mtime が変わるので、
   mtime キーのキャッシュだと 30 秒ポーリングのたびに UNC 越しに全文を読む。中身が変わるのは
