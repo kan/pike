@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-10
+
 ### Features
 
 - **OSC 7501（Program Status Protocol）に対応した**：ターミナルのプログラムが知らせる実行中・入力待ち・エラー・完了を、非アクティブタブの印で示します。入力待ちとエラーはデスクトップ通知とタスクバーの点滅でも知らせます（完了は「完了も」のとき）。Pike の mod や hook を使えない SSH 先やコンテナの中のエージェント、Claude Code 以外のエージェントも、対応していれば同じように分かります (#711)
@@ -2087,6 +2089,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.78.0]: https://github.com/kan/pike/releases/tag/v0.78.0
 [0.77.1]: https://github.com/kan/pike/releases/tag/v0.77.1
 [0.77.0]: https://github.com/kan/pike/releases/tag/v0.77.0
 [0.76.0]: https://github.com/kan/pike/releases/tag/v0.76.0
