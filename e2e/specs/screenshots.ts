@@ -151,30 +151,12 @@ describe('screenshots: shell dropdown', () => {
   }
 })
 
-// 設定の「エージェント」節（#275 / #299）。起動行の一覧と hook の登録先を撮る。
-// hook の状態は実際の settings.json を読むので、撮影機の環境に依らないよう固定する。
+// 設定の「エージェント」節（#275 / #299）。起動行の一覧と、申告されたアカウントを撮る。
+// 状態は撮影機の settings.json と申告を読むので、環境に依らないよう固定する。以前の版が
+// 登録した hook（`targets`）は、普段の画面には出ないので空にする。
 const HOOK_STATUS = {
-  targets: [
-    {
-      configDir: 'C:\Users\dev\.claude',
-      settingsPath: 'C:\Users\dev\.claude\settings.json',
-      registered: true,
-      hasAny: true,
-      active: true,
-      installKey: 'windows',
-      command: 'pike.exe agent-hook --install-key=windows',
-    },
-    {
-      configDir: '/home/dev/.claude',
-      settingsPath: '/home/dev/.claude/settings.json',
-      registered: false,
-      hasAny: false,
-      active: false,
-      installKey: 'wsl:Ubuntu',
-      command: 'pike.exe agent-hook --install-key=wsl:Ubuntu',
-    },
-  ],
-  declared: 'C:\Users\dev\.claude',
+  targets: [],
+  declared: 'C:\\Users\\dev\\.claude',
 }
 
 describe('screenshots: settings agents', () => {

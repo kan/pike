@@ -507,23 +507,22 @@ export default {
   'settings.agentMod': 'Load the Pike mod into Claude Code',
   'settings.agentModHint':
     'Loads the mod bundled with Pike into Claude Code (2.1.287 or later) started from a Pike terminal. Pike then receives the account, input-wait notices, rate limits and the state of each terminal (whether a turn is running, and context usage) without editing settings.json. The mod runs inside the Claude Code process and does nothing other than report to Pike. Changes apply to terminals opened afterwards.',
-  'settings.agentHook': 'Claude Code hook',
+  'settings.agentHook': 'Claude Code account',
   'settings.agentHookHint':
-    'For setups that cannot use the mod (older Claude Code, mods disabled) and for Claude Code started outside Pike. Lets a running Claude Code report its config directory (which account it uses) when a session starts. Usage, account and session history then follow the real account even when a launcher wrapper sets CLAUDE_CONFIG_DIR.',
-  'settings.agentHookNoProject': 'Register this from a window that has a project open.',
-  'settings.agentHookNoTarget': 'No config directory found.',
+    'The config directory (which account is in use) reported by the mod. Usage, account and session history follow the real account even when a launcher wrapper sets CLAUDE_CONFIG_DIR.',
+  'settings.agentHookNoProject': 'Open this from a window that has a project open.',
   'settings.agentHookActive': 'Used by this project',
-  'settings.agentHookRegistered': 'Registered',
+  'settings.agentHookRegistered':
+    'Hooks registered by an earlier version of Pike remain in settings.json in these config directories. They are not needed while the mod is loaded, so you can remove them.',
   'settings.agentHookDeclared': 'Reported',
-  'settings.agentHookPending': 'Nothing yet — it arrives the next time Claude Code starts',
-  'settings.agentHookInstall': 'Register hook',
+  'settings.agentHookPending': 'Nothing yet (it arrives when you start Claude Code in a Pike terminal)',
   'settings.agentHookRemove': 'Remove hook',
   'settings.agentHookForget': 'Discard the reported value and go back to guessing',
   'settings.agentNotify': 'Waiting indicator',
   'settings.agentNotifyWaiting': 'Input needed',
   'settings.agentNotifyAll': 'Also when done',
   'settings.agentNotifyHint':
-    'Flashes the taskbar button and marks the tab and project with a green dot when Claude Code in a hooked account waits for input. The same happens when a program that reports its status with OSC 7501 waits for input or stops with an error (and, with "Also when done", when it finishes). Tabs you can already see stay silent (Windows only).',
+    'Flashes the taskbar button and marks the tab and project with a green dot when Claude Code running the Pike mod waits for input. The same happens when a program that reports its status with OSC 7501 waits for input or stops with an error (and, with "Also when done", when it finishes). Tabs you can already see stay silent (Windows only).',
   'settings.agentNotifyIdle': 'Also notify when merely idle',
   'settings.agentNotifyIdleHint':
     'Also notifies when the agent has had no input for 60 seconds. That fires while you wait for a long-running subagent too, so it is off by default. While off, the tab and project dots stay off as well.',
@@ -539,12 +538,10 @@ export default {
   'programStatus.error': '{name} stopped with an error',
   'programStatus.working': '{name} is running',
   'programStatus.workingProgress': '{name} is running ({progress}%)',
-  'settings.agentHookOffer':
-    'Found Claude Code config directories:\n\n{dirs}\n\nRegister hooks so Claude Code talks to Pike?\nUsage, account and session history then follow the real account, and you get a notification when an agent waits for input.\n\nThis adds hooks to each settings.json. You can remove them from the Settings tab at any time.',
-  'settings.agentHookPartial': 'Could not register the hook in: {dirs}',
-  'settings.agentHookConfirm':
-    'Add this hook to {path}:\n\n{command}\n\nIt runs on session start (to report the account) and when the agent waits for input or finishes a turn (to notify). Nothing else in the file changes.',
-  'settings.agentHookConfirmRemove': 'Remove this hook from {path}:\n\n{command}\n\nOther hooks stay.',
+  'settings.agentHookCleanup':
+    'Claude Code hooks registered by an earlier version of Pike remain in these files:\n\n{files}\n\nThe Pike mod now does the same job. Remove these hooks?\n\nKeep them if:\n- your Claude Code is older than 2.1.333\n- you also want the account from Claude Code started outside Pike\n\nOnly the hooks Pike added are removed. You can also do this later from the Settings tab.',
+  'settings.agentHookPartial': 'Could not remove the hook from: {files}',
+  'settings.agentHookConfirmRemove': 'Remove these hooks from {path}? Other hooks stay.',
   'settings.editorTheme': 'Theme',
   'settings.minimap': 'Minimap',
   'settings.autoSave': 'Auto Save',

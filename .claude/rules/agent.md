@@ -30,7 +30,7 @@ paths:
 `src-tauri/src/agent_sessions.rs`。関連する規則はほかに 2 本ある。
 
 - `agent-usage.md` … トークン使用量・レート・エージェント状態タブ
-- `agent-hook.md` … hook（入力待ちの知らせ・アカウントの申告）と `CLAUDE_CONFIG_DIR` の解決
+- `agent-hook.md` … 同梱の mod（入力待ちの知らせ・アカウントの申告）と `CLAUDE_CONFIG_DIR` の解決
 
 ## 方針
 
@@ -131,9 +131,9 @@ doc（飛び先の 3 段）。ここには規範だけ置く。
   `busy` / `idle` / `waiting`）。**今のプロジェクトのアカウントの解決は `activeRoot` で行う**（使用量と
   同じ。worktree を切り替えたら一覧を捨てて読み直す。`scope`）。使用量の集計（`find_active_sessions`）は
   今のプロジェクトのアカウントのまま（広げたのは一覧だけ）
-- **アカウントの候補は 3 つ**（`agent_live.rs` の doc）: 今のプロジェクトの `config::resolve`、hook の
+- **アカウントの候補は 3 つ**（`agent_live.rs` の doc）: 今のプロジェクトの `config::resolve`、mod の
   申告（`agent_hook::declared_config_dirs`。プロジェクトを問わない）、ホーム直下の `.claude*`
-  （`agent_hook::candidate_dirs`。hook の登録先の候補と同じ当て推量）。同じディレクトリは 1 つに畳む
+  （`agent_hook::candidate_dirs`。名前と中身からの当て推量）。同じディレクトリは 1 つに畳む
   （Windows のパスは大小を区別しない）。候補は環境ごとに 60 秒覚え、申告のファイルが動けば作り直す
   - **登録済みのプロジェクトごとに `config::resolve` を払わない**（WSL では対話ログインシェルを起こす）。
     `.envrc` でホームの外を指すアカウントは、申告が届くまで並ばない
@@ -173,7 +173,7 @@ doc（飛び先の 3 段）。ここには規範だけ置く。
   （`task_started` のあとに `task_complete` / `turn_aborted` が無い）、**最近**＝`RECENT_WINDOW_SECS`
   以内の残り（10 件まで）。mtime だけで決めないこと（ターンを終えて入力を待っているセッションが 5 分
   「稼働中」に出る）。走査はポーリングなので日付ディレクトリ 3 つだけ
-  - **返答待ちは出さない**: 入力待ちの知らせ（`agent_hook`）は Claude の hook と mod にしか無い。許可の
+  - **返答待ちは出さない**: 入力待ちの知らせ（`agent_hook`）は Claude の mod にしか無い。許可の
     確認待ちも rollout からは確かに読めない。サイドバーの件数にも数えない
   - **題は `session_index.jsonl` の `thread_name` → 最初のユーザー発話**。ブランチと版は `session_meta`
     （`git.branch` / `cli_version`）。`name` に当たるものは無い

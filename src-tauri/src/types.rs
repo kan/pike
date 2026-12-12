@@ -163,8 +163,7 @@ pub unsafe fn augment_process_path() {
 /// WSL は `wsl.exe` を起動したプロセスの PATH を distro の PATH の後ろに付ける（実測）ので、
 /// Pike のターミナルの WSL から `pike.exe` が見つからない。Windows のシェルも同じ。
 /// 足すのは**末尾**: 既に PATH にあるもの（インストール版）を押しのけない。開発版でも
-/// `target\debug` が末尾に付くだけで、インストール版があればそちらが先に解決される
-/// （`agent_hook::hook_command` の「PATH の `pike.exe` はインストール版」が保たれる）。
+/// `target\debug` が末尾に付くだけで、インストール版があればそちらが先に解決される。
 ///
 /// もう 1 つ `%USERPROFILE%\.local\bin`（`user_bin_dir`）も足す。
 ///

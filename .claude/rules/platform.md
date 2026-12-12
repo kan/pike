@@ -135,7 +135,7 @@ macOS ユーザーは、**申告が届くまで**使用量・レート・セッ�
 **直さない（#316 を閉じた）。同梱の mod の申告が先に答えるため**（`agent-hook.md` の「同梱の mod」）。
 
 - 解決の順は申告が先頭なので、申告があれば `shell_env_value` までは落ちない
-- mod は配送の無い OS でも申告だけは送る（`register.ts` の `SessionStart`）。hook の登録は要らず、
+- mod は配送の無い OS でも申告だけは送る（`register.ts` の `reportSession`）。
   Pike のターミナルで claude を起動すれば届く
 - 申告は実際に走った claude の記録の場所から決まるので、起動ラッパーがシェル関数で被せる構成も
   拾う。rc の export しか拾えない probe への相乗りより広い
@@ -146,7 +146,7 @@ StatusBar のアカウント行）。
 - **そのプロジェクトで claude を一度起動するまでは既定を見る。** 申告は cwd で突き合わせるので
   （`agent_hook.rs` の `matches_project`）、プロジェクトごとに起きる。起動すれば直る
 - **mod が届かない環境では申告が来ない**（`agent_mod.rs` の doc の「古い Claude Code と、mod を
-  止めている環境」「届かないもの」）。settings の hook を登録していれば覆える
+  止めている環境」「届かないもの」）
 - **macOS の実機で mod の申告が届くことは確かめていない**（開発機に macOS が無い。`agent_mod.rs` の
   doc にある実測は WSL と Windows だけ）
 

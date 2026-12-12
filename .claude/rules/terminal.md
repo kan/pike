@@ -142,7 +142,7 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
 - **同梱の mod の報告（`agentRun`）があるあいだは、OSC 7501 を印にも知らせにも使わない**。判定は
   `types/tab.ts` の `programStatusOf` / `programAlertOf` / `isTabWaiting` の 1 か所で、タブの印と
   `useProgramStatus` の知らせが同じものを読む（**画面ごとに `agentRun` を見直さないこと**）。Claude Code が
-  自分でも OSC 7501 を書くようになったときに二重に知らせないため。hook だけの環境は出どころつきの
+  自分でも OSC 7501 を書くようになったときに二重に知らせないため。`agentRun` が無い環境（`settings.json` に残った hook だけが動くとき）は出どころつきの
   時刻（`useAgentNotice` の `noteNotice` / `recentlyNotified`）で、**どちらが先に来ても**あとのほうを出さない
 - **知らせは入力待ちの知らせと同じ経路と設定**（`useAgentNotice` の `alertTerminal`、`agentNotify`）。
   done は `all` のときだけ。タブと状態ごとに `NOTIFY_MIN_INTERVAL_MS` に 1 回（仕様の「外への作用を間引く」）
@@ -206,7 +206,7 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
   - **rg のグループ出力の分岐を「他にマッチが無いとき」に限定しない**。裸のパスを拾うので、そうすると `12:const x = require('./foo.js')` のようなマッチ行で先頭の行番号がリンクにならない。重なりだけを見る＋ rg/grep の heading 出力対応（マッチ行の行番号 → 直近のファイル名見出しを辿る）。`TerminalTab.vue` が xterm の link provider として登録（ワイド文字対応の char→セル列マップで範囲を正確化）。相対パスは `activeRoot` 起点で解決し、**`lib/openFile.ts` の `openPathInTab` に渡す**（`addEditorTab` を直に呼ぶと、画像や PDF が CodeMirror に入ってバイナリガードに当たる）。**ディレクトリのパスもここを通ってエディタタブに着く**: 拡張子ルーティングでは区別できないので、判定は EditorTab 側の読み込み失敗時に置いてある（次の bullet）
 - **ディレクトリを開いたときはエラーではなく開き方を出す**: `fs_read_file` はディレクトリでも読めないファイルでも同じように失敗するので、`EditorTab.vue` の `reportLoadError` が失敗時に `fsDirsExist` で理由を確かめ、ディレクトリなら専用のアクションを出す（**読み込みが成功する経路では 1 回も IPC を増やさない**）。登録済みなら「プロジェクトを開く」、未登録なら「ディレクトリを開く」（`openDirectory`＝#230 の一時プロジェクト）と「プロジェクトとして開く」（`openDirectoryAsProject`＝登録して開く）。**既定は新しいウィンドウ**で、`switch` は全タブ kill ＝クリック元のターミナルごと消えるため、チェックボックスで明示的に選ばせる。自動で開かないのも同じ理由（誤クリックで作業が消える）。判定を EditorTab に置いたので、Markdown リンクなど他の経路でディレクトリが着いても同じ画面になる
 - **エディタ・診断・issue・CI・Git のエラーをエージェントへ注入（#673）**: 入口は `composables/useTerminalInject.ts` の `injectToAgent(text)` の 1 つ。**送り先はエージェントが動いているターミナル**（`resolveAgentTerminal`）で、候補の順は **`lastTerminalId`（直近アクティブなターミナル）→ アクティブタブ → pinned → 任意**（見えているタブだけ）。**「最後に使ったターミナル」へ決め打ちで送らない**（エージェントの隣で開いたシェルに依頼が入る）。`stores/tabs.ts` の `lastTerminalId` は `activeTabId` watcher で更新
-  - **「動いているか」は `looksLikeAgent`**。状態の報告（`agentRun`）があれば動いている。無ければ、エージェントの起動行（`autoStart`）で開いたタブで `ptyIsBusy` が真かで推し量る（`/exit` で抜けたタブはシェルだけが残るので偽）。**`modCarriesHooks` が真でも、報告が無いことだけで「動いていない」と決めない**: 古い Claude Code や `disableAllHooks` では mod が読まれず、送るたびに起動を勧めることになる。**手で打った `claude` は報告が届かない環境では拾えない**（起動の確認が出る）
+  - **「動いているか」は `looksLikeAgent`**。状態の報告（`agentRun`）があれば動いている。無ければ、エージェントの起動行（`autoStart`）で開いたタブで `ptyIsBusy` が真かで推し量る（`/exit` で抜けたタブはシェルだけが残るので偽）。**`modReports` が真でも、報告が無いことだけで「動いていない」と決めない**: 古い Claude Code や `disableAllHooks` では mod が読まれず、送るたびに起動を勧めることになる。**手で打った `claude` は報告が届かない環境では拾えない**（起動の確認が出る）
   - **見つからなければ確認してから既定の起動行（タブバーの「+」の先頭）でエージェントのタブを開き、報告（`agentRun`）が届いてから流し込む**（`waitForAgent`。待つのは `REPORT_GRACE_MS` まで）。**報告の届かない環境と、待ちきれなかったときは流し込まない**: 起動が終わったか分からないまま流すと、エージェントの前のシェルに依頼が入る。クリップボードへ写して、貼り付けを頼む（写せなかったらそう言う。`copyForLater`）
   - **報告を待っているあいだの次の送信は、探すより先にそれを待つ**（`launching`）。起動したばかりのエージェントは、まだ見つからない（2 つ目の起動を勧める）か、起動行と `ptyIsBusy` で見つかっても入力欄が出ていない。**待つのはそのタブが見えている（同じプロジェクトの）ときだけ**。待った先が時間切れでも起動はやり直さず、クリップボードへ写す（`deliver`）
   - **ターミナルのボタンから起動したエージェントも起動行で数える**（`TerminalTab.launchedCommand`。保存しない）。`autoStart` は開くときの行で、開いたあとのボタンでの起動は残らない

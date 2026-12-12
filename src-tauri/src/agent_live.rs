@@ -36,9 +36,9 @@
 //! 同じ 1 つの一覧になる**。
 //!
 //! 1. 今のプロジェクトで解決したもの（`config::resolve`。今の環境だけ）
-//! 2. hook の申告（`agent_hook::declared_config_dirs`）。プロジェクトを問わず、その環境で実際に
+//! 2. mod の申告（`agent_hook::declared_config_dirs`）。プロジェクトを問わず、その環境で実際に
 //!    走った claude が見ていた場所
-//! 3. ホーム直下の `.claude*`（`agent_hook::candidate_dirs`。hook の登録先の候補と同じ当て推量）。
+//! 3. ホーム直下の `.claude*`（`agent_hook::candidate_dirs`。名前と中身からの当て推量）。
 //!    既定の `~/.claude` もここに入る
 //!
 //! 登録済みのプロジェクトごとに `config::resolve` を払うことはしない（WSL では対話ログインシェルを

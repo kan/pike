@@ -14,17 +14,33 @@
 import { watch } from 'vue'
 import { t } from '../i18n'
 import { AGENTS, commandMentionsAgent, launcherAgent, launcherLines } from '../lib/agents'
+import { isWindowsHost } from '../lib/host'
 import { issueAgentPrompt } from '../lib/issuePrompt'
 import { ptyIsBusy, ptyPasteText } from '../lib/tauri'
 import { useAgentStore } from '../stores/agents'
+import { useSettingsStore } from '../stores/settings'
 import { useStatusMessageStore } from '../stores/statusMessage'
 import { useTabStore } from '../stores/tabs'
 import type { IssueKind } from '../types/issues'
 import type { Tab, TerminalTab } from '../types/tab'
-import { modCarriesHooks } from './useAgentHookPrompt'
-import { REPORT_GRACE_MS } from './useAgentRun'
 import { terminalPlace } from './useAppActions'
 import { confirmDialog } from './useConfirmDialog'
+
+/**
+ * エージェントを起動してから、依頼を流し込むのを諦めるまでの時間（#673）。**mod の報告は
+ * セッションの開始と同時に来る**ので、足りないのは claude の起動と、その前に出る確認
+ * （フォルダを信頼するか、など）に答える時間だけ。
+ */
+const REPORT_GRACE_MS = 60_000
+
+/**
+ * これから開くターミナルの Claude から、状態の報告が届くはずか。報告は WM_COPYDATA で届く
+ * ので Windows だけ。**実際に届くとは限らない**（古い Claude Code や `disableAllHooks` では、
+ * 設定がオンでも mod が読み込まれない）。
+ */
+function modReports(): boolean {
+  return isWindowsHost && useSettingsStore().agentMod
+}
 
 export type LiveTerminal = TerminalTab & { ptyId: string }
 
@@ -73,7 +89,7 @@ function launchedAgent(tab: TerminalTab) {
  * エージェントの起動行で開いたタブで、まだ何かが動いているかで推し量る（`/exit` で抜けて
  * シェルだけが残っていれば動いていない）。
  *
- * **報告が届くはずの環境（`modCarriesHooks`）でも、報告が無いことだけで「動いていない」と
+ * **報告が届くはずの環境（`modReports`）でも、報告が無いことだけで「動いていない」と
  * 決めない。** 設定が ON でも、古い Claude Code や `disableAllHooks` では mod が読まれず、
  * 報告は届かない。そこで報告だけを見ると、動いている Claude を見落として送るたびに起動を
  * 勧める。
@@ -181,7 +197,7 @@ async function launchAgentWithConsent(): Promise<{ tabId: string; reports: boole
   }
   if (!(await confirmDialog(t('terminal.injectLaunchConfirm', { agent: line.label })))) return null
   const tabId = useTabStore().addTerminalTab({ ...place, autoStart: line.command, title: line.label })
-  const reports = launcherAgent(launcher)?.id === 'claude' && modCarriesHooks()
+  const reports = launcherAgent(launcher)?.id === 'claude' && modReports()
   return { tabId, reports }
 }
 

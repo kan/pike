@@ -59,12 +59,11 @@ export function shellId(shell: ShellType): string {
 }
 
 /**
- * hook の登録の単位（#299 / #265）。**Rust の `types::install_key` と同じ綴り。**
+ * 同じホームと同じツールを見るシェルをまとめた単位。**Rust の `types::install_key` と同じ綴り。**
  *
  * `shellId` より粗い: Windows の 4 つ（cmd / PowerShell / pwsh / Git Bash）は同じホームと
- * 同じ `pike.exe` を見るので、hook の登録先もコマンド行も変わらず、区別する意味が無い。
- * **`shellId` で代用しないこと**: シェルを切り替えるたびに「未登録」と見なされ、同じ
- * アカウントについて何度も登録を聞かれる。
+ * 同じ `pike.exe` を見るので、区別する意味が無い。**`shellId` で代用しないこと**: 「1 度だけ
+ * 聞く」記録の鍵に使うので、シェルを切り替えるたびに同じことを聞かれる。
  */
 export function installKey(shell: ShellType): string {
   if (shell.kind === 'wsl') return `wsl:${shell.distro}`

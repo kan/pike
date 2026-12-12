@@ -1,7 +1,7 @@
 /**
  * エージェントの入力待ち / ターンの完了を受けて知らせる（#265）。
  *
- * 出所は Claude Code の hook（`Notification` / `Stop`）で、経路は
+ * 出所は Claude Code に読み込ませた同梱の mod で、経路は
  * `pike agent-hook --event=…` → WM_COPYDATA → Rust の `agent_hook::try_handle_notice`
  * → このウィンドウへの `agent_notice`。**判断の正本は `src-tauri/src/agent_hook.rs` の
  * モジュール doc**（なぜ配送が WM_COPYDATA で、なぜ Windows 限定か）。
@@ -82,7 +82,7 @@ export async function initAgentNotice() {
 async function handleNotice(notice: AgentNotice) {
   const mode = useSettingsStore().agentNotify
   // **`off` は機能ごと止める**（印も出さない）。設定の名前が言っているとおりに振る舞う。
-  // hook は登録したままなので、戻せばすぐ効く（登録は #299 の申告にも要る）。
+  // mod は送り続けるので、戻せばすぐ効く。
   if (mode === 'off') return
 
   // **知らせないアイドルは、届かなかったものとして扱う（#338）。** 印だけ立てると、

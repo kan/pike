@@ -541,9 +541,8 @@ function sanitizeSearchResultView(v: unknown): SearchResultView {
 /**
  * エージェントの通知をどこまで出すか（#265）。既定は `waiting`（入力待ちのときだけ）。
  *
- * **`all` は「ターンの完了でも鳴らす」。** どちらの契機も hook からは同じように届くので、
- * 分けているのは鳴らすかどうかだけ。**hook の登録はこの設定で変えない**（登録は #299 の
- * アカウントの申告にも要る。理由は `agent_hook.rs` の `installable_hooks`）。
+ * **`all` は「ターンの完了でも鳴らす」。** どちらの契機も mod からは同じように届くので、
+ * 分けているのは鳴らすかどうかだけ（`off` でも mod は送る）。
  *
  * **同期の対象**（好みなのでマシンに依存しない）。
  */
@@ -675,8 +674,7 @@ export interface PersistedSettings {
    * Pike のターミナルで動く Claude Code に、同梱の mod を読み込ませるか（#437）。
    *
    * **既定は true。** mod は `settings.json` を書き換えずにアカウントの申告・入力待ちの
-   * 知らせ・レート制限を受け取る道で、hook の登録（設定ディレクトリごと・シェルごと）を
-   * 要らなくするのが目的なので、入っていないと意味が薄い。**切れるようにしてある**のは、
+   * 知らせ・レート制限を受け取る唯一の道（#718）。**切れるようにしてある**のは、
    * mod が利用者の権限で claude のプロセスの中で動くため（何をするかはマニュアルに書く）。
    *
    * **効くのは次に開くターミナルから。** 読み込ませる手段が PTY の環境変数なので、
@@ -1334,13 +1332,11 @@ export function defaults(): PersistedSettings {
     // 既定で持たない**: Pike が知っているエージェントは `lib/agents.ts` の表が提供し、
     // PATH にあるものだけが起動メニューに出る。
     agentLaunchers: AGENTS.map((a) => ({ kind: 'agent' as const, id: a.id })),
-    // 入力待ちだけ鳴らす（#265）。通知が届くのは hook を登録したアカウントのぶんだけ
-    // なので、実質はそこでのオプトイン。
+    // 入力待ちだけ鳴らす（#265）。
     agentNotify: 'waiting' as AgentNotifyMode,
     // 待たせているだけの知らせは既定で出さない（#338）。
     agentNotifyIdle: false,
-    // デスクトップ通知も既定で出す（#318）。上と同じく hook の登録が前提なので、
-    // 何もしていない人に勝手に出ることはない。
+    // デスクトップ通知も既定で出す（#318）。
     desktopNotify: true,
     dockerComposeConfirm: true,
     issueHiddenLabels: ['on-hold'],
