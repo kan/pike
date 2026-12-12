@@ -511,12 +511,8 @@ export default {
   'settings.agentHookHint':
     'mod が知らせてきた設定ディレクトリ（どのアカウントで動いているか）です。起動ラッパーで CLAUDE_CONFIG_DIR を切り替えている場合でも、使用量・アカウント表示・セッション一覧が実際のアカウントのものになります。',
   'settings.agentHookNoProject': 'プロジェクトを開いているウィンドウで確認してください。',
-  'settings.agentHookActive': 'このプロジェクトで使用中',
-  'settings.agentHookRegistered':
-    '以前の Pike が登録した hook が、次の設定ディレクトリの settings.json に残っています。mod を読み込ませていれば不要なので、削除できます。',
   'settings.agentHookDeclared': '受け取った値',
   'settings.agentHookPending': 'まだ届いていません（Pike のターミナルで Claude Code を起動すると届きます）',
-  'settings.agentHookRemove': 'hook を削除',
   'settings.agentHookForget': '受け取った値を捨てて推測に戻す',
   'settings.agentNotify': '入力待ちの知らせ',
   'settings.agentNotifyWaiting': '入力待ちのみ',
@@ -538,10 +534,6 @@ export default {
   'programStatus.error': '{name} がエラーで止まりました',
   'programStatus.working': '{name} が実行中です',
   'programStatus.workingProgress': '{name} が実行中です（{progress}%）',
-  'settings.agentHookCleanup':
-    '以前の Pike が登録した Claude Code の hook が、次のファイルに残っています。\n\n{files}\n\n今は Pike の mod が同じことをします。この hook を削除しますか？\n\n次のときは残してください。\n- Claude Code が 2.1.333 より古い\n- Pike の外で起動した Claude Code のアカウントも受け取りたい\n\n消すのは Pike が追加した hook だけです。あとで設定タブからも削除できます。',
-  'settings.agentHookPartial': 'hook を削除できませんでした: {files}',
-  'settings.agentHookConfirmRemove': '{path} から次の hook を削除します。他の hook は残ります。',
   'settings.editorTheme': 'テーマ',
   'settings.minimap': 'ミニマップ',
   'settings.autoSave': '自動保存',

@@ -118,11 +118,11 @@ async function handleNotice(notice: AgentNotice) {
   await alertTerminal(tab, notice.ptyId, body, notice.event)
 }
 
-/** 知らせの出どころ。`agent` は hook と mod、`program` は OSC 7501（#711）。 */
+/** 知らせの出どころ。`agent` は同梱の mod、`program` は OSC 7501（#711）。 */
 export type NoticeSource = 'agent' | 'program'
 
 /**
- * 知らせを最後に出した時刻と出どころ（pty id ごと）。Claude Code が hook と OSC 7501 の
+ * 知らせを最後に出した時刻と出どころ（pty id ごと）。Claude Code が mod と OSC 7501 の
  * 両方で同じ出来事を知らせうるので、**どちらが先に来ても**あとのほうを出さない（`recentlyNotified`）。
  */
 const lastNotice = new Map<string, { at: number; source: NoticeSource }>()

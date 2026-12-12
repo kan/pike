@@ -18,9 +18,7 @@
 //!
 //! mod は 2.1.287 以降が要る。**それより古い版や、`disableAllHooks`・組織のポリシーで mod が
 //! 止まる環境では、環境変数が無視されるだけ**で、Pike には何も届かない（`settings.json` へ
-//! hook を登録する代わりの道は #718 でやめた）。以前の版が登録した行が残っていれば、それが
-//! 動く。両方が動く環境で通知が二重にならないよう、mod は自分が動いている目印
-//! （`agent_hook::MOD_ENV`）を立て、残っている hook はそれを見て黙る。
+//! hook を登録する代わりの道は #718 でやめ、残っている行からの呼び出しも #738 から受けない）。
 //!
 //! ## `classic.*` だけが飛ばされる環境（#527）
 //!
@@ -114,15 +112,11 @@ pub fn install(identifier: &str) {
 /// - **フォルダの並びだけ `/l`（パスの並びとして変換）を付ける**。Windows のパスが
 ///   `/mnt/c/...` になり、区切りも `:` に直る（実測）
 /// - `LIVE_ENV` は WSL の中の mod が読む（配送は Windows 側にあるので、WSL でも立てる）
-/// - **mod が立てる目印（`agent_hook::MOD_ENV`）も並べる。** WSL の settings の hook が
-///   起こすのは interop 越しの `pike.exe`（Windows プロセス）で、そこへ渡るのは `WSLENV` に
-///   載せた変数だけ。載せないと目印が届かず、mod と hook の両方が知らせて通知が二重になる
-pub const WSLENV_NAMES: [&str; 5] = [
+pub const WSLENV_NAMES: [&str; 4] = [
     "CLAUDE_CODE_PLUGIN_DIRS/l",
     HOOK_EXE_ENV,
     INSTALL_KEY_ENV,
     LIVE_ENV,
-    crate::agent_hook::MOD_ENV,
 ];
 
 /// そのシェルのターミナルに mod を読み込ませるための環境変数（`(名前, 値)`）。

@@ -1759,65 +1759,17 @@ export async function agentLiveSessionResumeDir(
   return invoke<string | null>('agent_live_session_resume_dir', { shell, configDir, cwd, sessionId })
 }
 
-// Claude Code からのアカウントの申告（#299）と、以前の版が登録した hook の削除（#718）
+// Claude Code からのアカウントの申告（#299）。正本は Rust の `src-tauri/src/agent_hook.rs`。
 
-/** 設定ディレクトリ 1 つ。正本は Rust の `src-tauri/src/agent_hook.rs`。 */
-export interface AgentHookTarget {
-  /** そのシェルから見た設定ディレクトリ。 */
-  configDir: string
-  settingsPath: string
-  /** 残っている Pike の行。 */
-  commands: string[]
-  /** 今の解決結果がここを指しているか。 */
-  active: boolean
-  /** この宛先を使うインストール（`wsl:<distro>` / ホスト）。 */
-  installKey: string
-}
-
-export interface AgentHookStatus {
-  /** Pike の行が残っている設定ディレクトリ。**アカウントごと・シェルごとにある**（#299）。 */
-  targets: AgentHookTarget[]
-  /** このプロジェクトについて最後に申告された設定ディレクトリ。 */
-  declared: string | null
+/** このプロジェクトについて最後に申告された設定ディレクトリ（無ければ null）。 */
+export async function agentHookDeclared(shell: ShellType, projectRoot: string): Promise<string | null> {
+  return invoke<string | null>('agent_hook_declared', { shell, projectRoot })
 }
 
 /**
- * `distros` を渡すのは、**候補をプロジェクトのシェルに絞らない**ため（#299）。hook は
- * アカウントごとに登録していたので、Windows のプロジェクトを開いていても WSL の
- * `~/.claude` に残った行を消せる必要がある。検出はフロントが済ませているものを使い回す
- * （Rust 側で `wsl.exe` をもう 1 本起こさない）。
+ * 受け取った申告を捨てて、解決を推測（`.envrc` → シェルの環境変数 → 既定）へ戻す。
+ * 返るのは捨てたあとの申告（普通は null。書き込めなかったときだけ残る）。
  */
-export async function agentHookStatus(
-  shell: ShellType,
-  projectRoot: string,
-  distros: string[],
-): Promise<AgentHookStatus> {
-  return invoke<AgentHookStatus>('agent_hook_status', { shell, projectRoot, distros })
-}
-
-/**
- * 以前の版が登録した hook を取り除く。**消えるのは Pike が足した行だけ**。1 つでも消せれば
- * 成功で、残ったものは返り値の `targets` で分かる。全部失敗したときだけ reject する。
- */
-export async function agentHookUninstall(
-  shell: ShellType,
-  projectRoot: string,
-  distros: string[],
-  targets: AgentHookTarget[],
-): Promise<AgentHookStatus> {
-  return invoke<AgentHookStatus>('agent_hook_uninstall', {
-    shell,
-    projectRoot,
-    distros,
-    targets: targets.map(({ configDir, installKey }) => ({ configDir, installKey })),
-  })
-}
-
-/** 受け取った申告を捨てて、解決を推測（`.envrc` → シェルの環境変数 → 既定）へ戻す。 */
-export async function agentHookForget(
-  shell: ShellType,
-  projectRoot: string,
-  distros: string[],
-): Promise<AgentHookStatus> {
-  return invoke<AgentHookStatus>('agent_hook_forget', { shell, projectRoot, distros })
+export async function agentHookForget(shell: ShellType, projectRoot: string): Promise<string | null> {
+  return invoke<string | null>('agent_hook_forget', { shell, projectRoot })
 }

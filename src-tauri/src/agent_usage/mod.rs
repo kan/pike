@@ -54,7 +54,7 @@ pub(crate) const RECENT_WINDOW_SECS: u64 = 24 * 60 * 60;
 /// **`Unknown` は残す。** フロントの表に足した id を Rust のアダプタより先に出せるように
 /// するため（そのときは「まだ集めない」が正しい振る舞いで、状態画面が丸ごとエラーになる
 /// 理由が無い）。
-/// **使用量以外の継ぎ目でも使う。** 入力待ちの通知（#265）が hook から受けた id を
+/// **使用量以外の継ぎ目でも使う。** 入力待ちの通知（#265）が mod から受けた id を
 /// これに通すので、`Serialize` も要る（フロントへ返す `AgentNotice` の欄）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

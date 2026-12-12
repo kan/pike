@@ -511,12 +511,8 @@ export default {
   'settings.agentHookHint':
     'The config directory (which account is in use) reported by the mod. Usage, account and session history follow the real account even when a launcher wrapper sets CLAUDE_CONFIG_DIR.',
   'settings.agentHookNoProject': 'Open this from a window that has a project open.',
-  'settings.agentHookActive': 'Used by this project',
-  'settings.agentHookRegistered':
-    'Hooks registered by an earlier version of Pike remain in settings.json in these config directories. They are not needed while the mod is loaded, so you can remove them.',
   'settings.agentHookDeclared': 'Reported',
   'settings.agentHookPending': 'Nothing yet (it arrives when you start Claude Code in a Pike terminal)',
-  'settings.agentHookRemove': 'Remove hook',
   'settings.agentHookForget': 'Discard the reported value and go back to guessing',
   'settings.agentNotify': 'Waiting indicator',
   'settings.agentNotifyWaiting': 'Input needed',
@@ -538,10 +534,6 @@ export default {
   'programStatus.error': '{name} stopped with an error',
   'programStatus.working': '{name} is running',
   'programStatus.workingProgress': '{name} is running ({progress}%)',
-  'settings.agentHookCleanup':
-    'Claude Code hooks registered by an earlier version of Pike remain in these files:\n\n{files}\n\nThe Pike mod now does the same job. Remove these hooks?\n\nKeep them if:\n- your Claude Code is older than 2.1.333\n- you also want the account from Claude Code started outside Pike\n\nOnly the hooks Pike added are removed. You can also do this later from the Settings tab.',
-  'settings.agentHookPartial': 'Could not remove the hook from: {files}',
-  'settings.agentHookConfirmRemove': 'Remove these hooks from {path}? Other hooks stay.',
   'settings.editorTheme': 'Theme',
   'settings.minimap': 'Minimap',
   'settings.autoSave': 'Auto Save',

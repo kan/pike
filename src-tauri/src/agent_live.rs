@@ -38,7 +38,7 @@
 //! 1. 今のプロジェクトで解決したもの（`config::resolve`。今の環境だけ）
 //! 2. mod の申告（`agent_hook::declared_config_dirs`）。プロジェクトを問わず、その環境で実際に
 //!    走った claude が見ていた場所
-//! 3. ホーム直下の `.claude*`（`agent_hook::candidate_dirs`。名前と中身からの当て推量）。
+//! 3. ホーム直下の `.claude*`（`config::candidate_dirs`。名前と中身からの当て推量）。
 //!    既定の `~/.claude` もここに入る
 //!
 //! 登録済みのプロジェクトごとに `config::resolve` を払うことはしない（WSL では対話ログインシェルを
@@ -336,7 +336,7 @@ fn collect_accounts(env: &ShellConfig, install: &str) -> Vec<Account> {
         .into_iter()
         .filter_map(|native| config::readable_dir(env, &native).map(|read| (native, read)));
     let mut out: Vec<Account> = Vec::new();
-    for (native, read) in declared.chain(crate::agent_hook::candidate_dirs(env)) {
+    for (native, read) in declared.chain(config::candidate_dirs(env)) {
         if out.iter().any(|a| same_dir(env, &a.read, &read)) {
             continue;
         }

@@ -12,7 +12,7 @@
  *   同じものに従う: `agentNotify` が `off` なら何もしない、done は `all` のときだけ。
  *   blocked と error は人の手が要るので `off` 以外で知らせる
  * - **知らせの出しすぎを抑える**（仕様の SHOULD）。タブと状態ごとに `NOTIFY_MIN_INTERVAL_MS` に
- *   1 回で、hook か mod が同じターミナルについて直前に知らせていたら出さない（逆向きは
+ *   1 回で、mod が同じターミナルについて直前に知らせていたら出さない（逆向きは
  *   `useAgentNotice` が見る。Claude Code が自分でも OSC 7501 を書く場合の二重の知らせ）。
  *   知らせるのは、報告されたレコードの状態が変わったときだけ
  */
@@ -78,7 +78,7 @@ export function useProgramStatus(tabId: string, reply: (data: string) => void) {
     publish()
   }
 
-  /** 入力待ちの印（`awaitingInput`）を自分が立てたか。hook が立てた印を下ろさないため。 */
+  /** 入力待ちの印（`awaitingInput`）を自分が立てたか。mod の知らせが立てた印を下ろさないため。 */
   let markedAwaiting = false
 
   /**
@@ -128,7 +128,7 @@ export function useProgramStatus(tabId: string, reply: (data: string) => void) {
 async function notify(tab: TerminalTab & TabOwner, record: ProgramRecord, state: NotifyState) {
   if (state === 'done' && useSettingsStore().agentNotify !== 'all') return
   const ptyId = tab.ptyId
-  // 同じ出来事を hook か mod が先に知らせていた（Claude Code は両方で知らせうる）。
+  // 同じ出来事を mod が先に知らせていた（Claude Code は両方で知らせうる）。
   if (!ptyId || recentlyNotified(ptyId, 'agent')) return
   // 間引きは状態ごと。error の直後の blocked（入力を待っている）を落とさない。
   if (throttle(`${tab.id}:${state}`) === null) return

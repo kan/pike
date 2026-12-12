@@ -13,7 +13,6 @@ import TabPane from './components/layout/TabPane.vue'
 import MoveProjectMenu from './components/MoveProjectMenu.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
 import QuickOpen from './components/QuickOpen.vue'
-import { offerAgentHookCleanup } from './composables/useAgentHookCleanup'
 import { initAgentNotice } from './composables/useAgentNotice'
 import { initAgentRun } from './composables/useAgentRun'
 import { useAppMenu } from './composables/useAppMenu'
@@ -345,19 +344,6 @@ onMounted(async () => {
   }
 
   await initCliOpen()
-
-  // 以前の Pike が登録した Claude Code の hook を消すか、シェルごとに 1 度だけ聞く（#718）。
-  // プロジェクトが決まってからでないと候補のシェルが決まらないので、復元の後に置く。
-  // **await しない**: 起動の続き（クロスウィンドウの listener・beforeunload・トレイ周り）を
-  // ダイアログの答えで止めない（`adoptProject` が登録を聞くのと同じ理由）。聞くかの判断は
-  // `offerAgentHookCleanup` が持つので、ここは契機を渡すだけ。
-  watch(
-    () => projectStore.currentProject?.id,
-    () => {
-      offerAgentHookCleanup().catch(() => {})
-    },
-    { immediate: true },
-  )
 
   // Broadcast + self-filter (PTY/Docker と同方式): keep every window's
   // in-memory project copies fresh so stale full-object writes (flushSession /

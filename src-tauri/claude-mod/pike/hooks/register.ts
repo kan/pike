@@ -8,8 +8,7 @@
 // 利用者がこのフォルダを別の場所から読み込ませても、起こす相手が居ない。
 //
 // **セッションを待たせない。** `pike` の起動は待たずに `next(e)` へ進む（失敗も握り潰す）。
-// 例外は 2 つ。目印の環境変数を立てるところ（`markCarrying`）と、セッションの終わり
-// （待たないと、起こす前にプロセスが終わる）。
+// 例外はセッションの終わりだけ（待たないと、起こす前にプロセスが終わる）。
 //
 // **`classic.*` に頼らない（#718）。** Claude Code の組み込みの `cc-plugin-sec-default` が
 // 外側にいる環境では、この mod の `classic.*` だけが飛ばされる（`agent_mod.rs` の doc）。
@@ -128,25 +127,9 @@ async function liveOf($: EngineInterface): Promise<Pike | undefined> {
 }
 
 /**
- * **この mod が知らせを運んでいる目印。** 以前の版の Pike が `settings.json` に登録した hook は、
- * これを見て何もせずに終わる（`agent_hook.rs` の `MOD_ENV`。二重の通知を防ぐ）。
- *
- * **待ちを知らせられると分かってから立てる**（`session.state` が届く版か、`classic.*` が
- * 届いたとき）。どちらでもない環境で立てると、登録済みの hook まで黙って待ちが届かなくなる。
- *
- * 名前を定数に括り出さないのは、Claude Code が `$.env` の引数にリテラルを求めるため
- * （変数を渡すと mod 全体の読み込みが断られる）。
+ * `pike agent-hook` を起こす。**待たない**（呼び出し側は `void` で捨てる）。`--via=mod` の
+ * 無い呼び出しは、受け側が何もせずに捨てる（`agent_hook.rs` の `VIA_MOD_FLAG`）。
  */
-async function markCarrying($: EngineInterface): Promise<void> {
-  await $.env.set('PIKE_AGENT_MOD', '1')
-}
-
-/** 目印が立っているか。**変数に覚えない**: mod が読み直されると、変数だけが初期化される。 */
-async function isCarrying($: EngineInterface): Promise<boolean> {
-  return (await $.env.get('PIKE_AGENT_MOD')) === '1'
-}
-
-/** `pike agent-hook` を起こす。**待たない**（呼び出し側は `void` で捨てる）。 */
 async function report($: EngineInterface, pike: Pike, flags: string[], payload: unknown): Promise<void> {
   const argv = [pike.exe, 'agent-hook', '--via=mod', `--install-key=${pike.installKey}`, '--agent=claude', ...flags]
   try {
@@ -301,7 +284,6 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     if (!(await pikeOf($))) return next(e)
     stateEvents = await hasStateEvents($)
-    if (stateEvents) await markCarrying($)
     await reportSession($)
     return next(e)
   })
@@ -313,7 +295,6 @@ export const register: Register = (on) => {
     if (next.event === 'session.state') {
       // 届いたこと自体が証拠。`session.start` の時点ではまだ状態が無いことがあり、mod が
       // 読み直されると、そこで決めた値も消えている。
-      if (!stateEvents && (await pikeOf($))) await markCarrying($)
       stateEvents = true
       await onSessionState($, e as SessionState)
     }
@@ -324,9 +305,6 @@ export const register: Register = (on) => {
   })
 
   on('classic.SessionStart', async ($, e, next) => {
-    if (!(await pikeOf($))) return next(e)
-    // `next(e)` が `settings.json` の hook を走らせるので、先に立てる。
-    await markCarrying($)
     await reportSession($, e.source === 'compact')
     return next(e)
   })
@@ -365,9 +343,7 @@ export const register: Register = (on) => {
     if (e.agentId !== undefined) return next(e)
     turnEnded = true
     // 完了を知らせるのは応答し終えたときだけ（中断と API のエラーでは知らせない）。
-    // 目印が無い環境では、登録済みの hook が知らせる。
-    const done = (e.reason === 'answer' || e.reason === 'refusal') && (await isCarrying($))
-    await reportIdle($, done)
+    await reportIdle($, e.reason === 'answer' || e.reason === 'refusal')
     // 普段は、このあとに来る `session.state` の `idle` が掛ける。
     if (sessionStatus === 'idle') startIdleTimer($)
     return next(e)

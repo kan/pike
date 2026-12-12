@@ -7,7 +7,6 @@ paths:
   - "src-tauri/src/claude_usage/config.rs"
   - "src/lib/notify.ts"
   - "src/composables/useAgentNotice.ts"
-  - "src/composables/useAgentHookCleanup.ts"
   - "src/composables/useAgentRun.ts"
   - "src/components/layout/ProjectSelect.vue"
 ---
@@ -28,12 +27,11 @@ Pike は Claude Code の mod（プロセス内で動くイベントハンドラ�
 Claude Code と mod を止めている環境、届かないもの）。ここには規範だけ置く。
 
 - **mod は `pike agent-hook` を起こすだけ**（`--via=mod` を付ける）。申告の置き場も配送も
-  Rust の側に 1 つで、mod と、`settings.json` に残っている hook が同じ受け口を通る。**mod の側に仕事を
-  増やさないこと**: mod の API は early access でリリースごとに変わりうるので、触れる面を
-  小さく保つ
-- **二重に知らせない仕組みは mod が立てる環境変数**（`agent_hook::MOD_ENV`。理由はあの
-  定数の doc）。**Pike が PTY の環境に立てる形にしないこと**。WSL へ渡すには `WSLENV` にも
-  並べる（`agent_mod::WSLENV_NAMES`）
+  Rust の側に 1 つ。**mod の側に仕事を増やさないこと**: mod の API は early access で
+  リリースごとに変わりうるので、触れる面を小さく保つ
+- **`--via=mod` の無い呼び出しは受けない**（`run_hook`、#738）。v0.78 までの Pike が
+  `settings.json` に登録した hook の行が残っている環境があり、受けると知らせが二重になる。
+  **その行から呼ばれたときも、stdout に何も出さず exit 0 で終わること**（`agent_hook.rs` の doc）
 - **mod の `classic.*` だけが飛ばされる環境がある**（#527。Claude Code の組み込みの
   `cc-plugin-sec-default`。扱いの正本は `agent_mod.rs` の doc の同名の節）。**新しく取るものを
   `classic.*` だけに頼らないこと**（#718）。`classic.*` を残してあるのは、`session.state` を
@@ -42,11 +40,9 @@ Claude Code と mod を止めている環境、届かないもの）。ここに
   1 つ書いてあるだけで mod 全体の読み込みが断られ、何も届かなくなる（`try` で囲んでも同じ。
   2.1.330 で実測）。`session.state` と `session.load` は `on('session.*')` で受けて、
   `next.event` で分ける
-- **目印（`MOD_ENV`）は、待ちを知らせられると分かってから立てる**（`register.ts` の
-  `markCarrying`）。先に立てると、残っている hook まで黙り、待ちが何も届かない環境ができる
-- **`settings.json` へ hook を登録しない（#718）。** 以前の版が登録した行は下の「以前の版が
-  登録した hook の削除」。**mod が動かない環境には代わりの道が無い**（古い Claude Code、
-  `disableAllHooks`、Pike の外で起動した claude）。これは承知のうえで、登録を戻して補わない
+- **`settings.json` へ hook を登録しない（#718）。** **mod が動かない環境には代わりの道が無い**
+  （古い Claude Code、`disableAllHooks`、Pike の外で起動した claude）。これは承知のうえで、
+  登録を戻して補わない
 - **ターミナルごとの状態は、通知と同じ配送に載せる**（`--state=`。`agent_hook.rs` の
   `StateKind` の doc が正本）。受けるのは `composables/useAgentRun.ts` で、タブの `agentRun` へ
   写す。タブバーの実行中の印（`TabItem.vue`）とエージェント状態タブの一覧がそれを読む
@@ -116,8 +112,8 @@ Claude Code と mod を止めている環境、届かないもの）。ここに
   Windows プロセス）。**非 Windows には配送手段が無いので、mod はそこでは通知を送らない**
   （上の `PIKE_HOOK_LIVE`）
   - **宛先は開発版とインストール版の両方を探す**（`types::app_identifiers`、#333）。
-    `settings.json` に残っている hook は、そのターミナルを持つ Pike とは別のビルドの exe を
-    指していることがある
+    WSL で exe のパスを `/mnt/…` に直せないとき、mod は PATH の `pike.exe`（インストール版）を
+    起こすので、そのターミナルを持つ Pike とは別のビルドになりうる
   - **誤配は起きない**（届け先は pty id の uuid なので、そのタブを持たないインスタンスは
     黙って捨てる）。**CLI の転送（`send_to_first_instance`）は自分のビルドだけ**: あちらは
     二重起動した自分の argv を本体へ渡す経路で、相手へ渡すと頼んでいない側でファイルが開く
@@ -215,9 +211,17 @@ doc コメントが正本。issue の表題にある `CLAUDE_CONFIG_PATH` とい
 - 問い方とキャッシュは `shell_probe.rs`（エージェント検出と同じ `-lic` に相乗りする。`agent.md` の
   「同じシェルへの 2 つの問いは 1 本にまとめる」）。プロジェクトごとに違う入力は `.envrc` だけで、
   UNC 越しにただのファイルとして読めるので spawn が要らない
-- コマンドは 3 つとも **`spawn_blocking` に逃がす**（`rust.md`）。`resolve` は WSL では対話
-  ログインシェルを起こし（最長 10 秒、しかもロックを握ったまま）、候補の列挙は UNC 越しの
-  `read_dir`、hook の削除はファイル I/O
+- `resolve` を通るコマンドは **`spawn_blocking` に逃がす**（`rust.md`）。WSL では対話
+  ログインシェルを起こす（最長 10 秒、しかもロックを握ったまま）
+- **UNC 越しに WSL の symlink は辿れない**（#320）。`\\wsl.localhost` から見るとリパースポイントで、
+  Windows API は `NotFound` を返す
+  - 候補の列挙（`config.rs` の `candidate_dirs`）は、中身の有無を `exists()` ではなく
+    `symlink_metadata()` で見る
+  - **読みには同じ盲点が残っている**（既知の制約）。`.claude.json`（アカウント）と
+    `CLAUDE_CONFIG_DIR` の実在確認（`is_dir`）は UNC 越しの `std::fs` なので、そこを symlink で
+    配っている構成ではアカウントが空になるか、既定の `~/.claude` に落ちる。`.claude.json` は
+    Claude Code が数十秒ごとに書き換えるカウンタ置き場なので symlink で配る動機が薄く、直すなら
+    `resolve` ごと distro の中へ移すことになる
 
 ### 申告（#299）
 
@@ -243,61 +247,6 @@ doc コメントが正本。issue の表題にある `CLAUDE_CONFIG_PATH` とい
   `C:\Users\...` の両方が届くので、両方を区切りとして扱う
 - **捨てる口が要る**（`forget_declarations`）。申告は `.envrc` とシェルの環境変数より優先される
   ので、mod を止めたり、mod の届かない起動へ切り替えたりすると、**古い申告がそのプロジェクトを
-  恒久的に古いアカウントへ縛る**。設定画面のゴミ箱がここを通る。hook の削除では捨てない
-  （mod が動いていれば申告は生きている）
-
-### 以前の版が登録した hook の削除（#718）
-
-v0.78 までの Pike は `settings.json` に hook を登録していた。**登録する口は無く、残っている行を
-消す口だけを持つ。** `pike agent-hook` の受け口の形は、残っている行が動き続けるように変えない。
-消す口と `MOD_ENV` をなくすのは別の時期。
-
-- **シェルごとに 1 度だけ聞いて、まとめて消す**（`useAgentHookCleanup.ts`。聞く条件の正本は
-  あのファイルの doc）。**「マシンに 1 つ」の判断にしないこと**: `settings.json` の置き場はシェルで
-  変わる。設定画面のボタンは、断った人と、今のシェル以外の distro のため
-- **消す候補は、ホーム直下の設定ディレクトリらしいもの全部**（`candidate_dirs`）で、プロジェクトの
-  シェルに絞らない（`shells_for_targets`）。hook はアカウントごとに登録していた。distro の一覧は
-  フロントが渡す（設定タブが既に検出しているものを使い回し、Rust 側で `wsl.exe` を増やさない）
-  - **一覧と削除の照合は同じ列挙を通す**（`target_dirs`）。ホームの外を指す `CLAUDE_CONFIG_DIR` を
-    片方だけが足すと、承諾を得た宛先が消すところで断られる
-- **`settings.json` は Claude Code 自身も書き戻すファイル**なので、Pike の行だけを消す。
-  `serde_json` の `preserve_order` を有効にしてあるのは、触っていないキーまで並び替えて返さないため
-- **`settings.json` は symlink でありうる**（dotfiles から配る構成、#320）。ここを踏むと**利用者の
-  設定が消える**ので、読み書きは次を守る:
-  - **UNC 越しに触らない。** `\\wsl.localhost` から見た WSL の symlink はリパースポイントで、
-    Windows API は追従できず `NotFound` を返す。**読みも書きも distro の中で行う**
-    （`fs::read_text` と `fs::write_bytes_atomic`。対になるので両方 `fs` に置く）。候補の列挙
-    （`read_dir`）だけは UNC のままなので、リンクを辿る述語を使わない: 中身の有無は `exists()`
-    ではなく `symlink_metadata()`、ディレクトリかの判定は `DirEntry::file_type()`（辿らない）
-    ではなく `metadata()`（辿る）で見る。**後者が効くのはホスト側だけ**で、`~/.claude` ごと
-    symlink にした WSL の構成は UNC の限界でどのみち中を読めない
-  - **存在の判定に `-e` だけを使わない。** あれもリンクを辿るので、リンク先がまだ無い symlink
-    （dotfiles を展開していないマシン）を「無い」と言う。`[ -e p ] || [ -L p ]` で「リンクはある」ほうへ落とし、
-    `cat` の失敗として `Err` にする
-  - **書き込みは元のモードを引き継ぐ**（`chmod --reference` / `set_permissions`）。tmp + `mv` は
-    新しい inode を被せるので、0600 の設定が umask 次第で 0644 に緩む（`env` に鍵を置く人が
-    いる）うえ、リンク先が dotfiles なら mode の差分が出る。一時ファイルの後始末も
-    `mv` の失敗だけでなく `trap ... EXIT` で見る（`cat` が途中で落ちると `.tmp` が残る）
-  - **「読めなかった」を「無い」と混ぜない。** 無ければ `None`（消すものが無い）、読めなければ
-    `Err`（**書かない**）。混ぜると、読めないファイルを空とみなして丸ごと上書きする
-  - **`rename` の前にリンクを辿る**（`fs::write_bytes_atomic`）。素朴な「一時ファイル ＋
-    `rename`」は symlink そのものを置き換える。同じ理由で `agent_hook::write_atomic`（申告の
-    置き場専用）を利用者のファイルに使わない
-  - `agent_hook_uninstall` は「1 つでも消せれば成功」なので、承諾したあとに残った行は
-    **フロントが知らせる**（`useAgentHookCleanup`）
-  - **同じ盲点が `claude_usage::config` の読みに残っている**（既知の制約）。`.claude.json`
-    （アカウント）と `CLAUDE_CONFIG_DIR` の実在確認（`is_dir`）は UNC 越しの `std::fs` のままなので、
-    そこを symlink で配っている構成ではアカウントが空になるか、既定の `~/.claude` に落ちる。
-    `.claude.json` は Claude Code が数十秒ごとに書き換えるカウンタ置き場なので symlink で配る
-    動機が薄く、直すなら `resolve` ごと distro の中へ移すことになる
-- **Pike の行かは、サブコマンドが語として一致するかで見る**（`is_pike_command`）。実行ファイルの
-  綴りは見ない（開発版が書いた `target/debug` の絶対パスにも当てる）。**部分一致にしないこと**:
-  `my-agent-hook.sh` のような利用者の hook まで消える
-- **見せる行と消える行は同じ述語で決める**（`registered_commands` と `remove_from_event`）
-- **足す前の形に戻す**（`remove_hook`）。空になった入れ物（`"SessionStart": []` / `"hooks": {}`）は
-  畳む。元から空だったものは残す
-  - **空にしたグループだけを落とす**（`retain_mut` の中で判定）。「1 つでも消したなら空の
-    グループを全部落とす」だと、元から `"hooks": []` だった利用者のグループまで消える
-  - **`Map::remove` を使わないこと。** `preserve_order` の下では `swap_remove` で、末尾のキーが
-    削除位置へ動く＝あの feature を入れた理由を自分で壊す。`shift_remove` を使う
-    （`preserve_order` を外すとコンパイルエラーになるので、意図が型で守られる）
+  恒久的に古いアカウントへ縛る**。設定画面のゴミ箱がここを通る
+- **申告の置き場への書き込み（`agent_hook::write_atomic`）を利用者のファイルに使わない。** symlink を
+  実体で置き換える。利用者のファイルは `fs::write_bytes_atomic`（理由はあの関数の doc）

@@ -152,20 +152,15 @@ describe('screenshots: shell dropdown', () => {
 })
 
 // 設定の「エージェント」節（#275 / #299）。起動行の一覧と、申告されたアカウントを撮る。
-// 状態は撮影機の settings.json と申告を読むので、環境に依らないよう固定する。以前の版が
-// 登録した hook（`targets`）は、普段の画面には出ないので空にする。
-const HOOK_STATUS = {
-  targets: [],
-  declared: 'C:\\Users\\dev\\.claude',
-}
+// 申告は撮影機のものを読むので、環境に依らないよう固定する。
+const HOOK_DECLARED = 'C:\\Users\\dev\\.claude'
 
 describe('screenshots: settings agents', () => {
   for (const { lang, theme } of MATRIX) {
     it(`settings-agents ${lang} ${theme}`, async () => {
       await prepare({ lang, theme })
-      await mockInvoke('agent_hook_status', HOOK_STATUS)
-      // hook の一覧はプロジェクトを開いているときだけ出る（どの settings.json かが
-      // 決まらないため）。
+      await mockInvoke('agent_hook_declared', HOOK_DECLARED)
+      // 申告はプロジェクトごとなので、プロジェクトを開いているときだけ出る。
       await setFakeProject()
       await callE2E('openSettings')
       await $('[data-testid="settings-agents"]').waitForExist({ timeout: 10_000 })

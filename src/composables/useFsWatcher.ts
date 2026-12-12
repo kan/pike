@@ -100,9 +100,8 @@ const INSTALL_INOTIFY =
   'else echo "inotify-tools を手で入れてください"; fi'
 
 /**
- * 「入れますか」を聞いたことの記録。**シェルの導入単位ごと**（`useAgentHookCleanup` と
- * 同じ形）。distro を跨いで 1 回にすると、別の distro のプロジェクトを開いたときに
- * 聞かれないまま監視が死ぬ。
+ * 「入れますか」を聞いたことの記録。**シェルの導入単位ごと**。distro を跨いで 1 回に
+ * すると、別の distro のプロジェクトを開いたときに聞かれないまま監視が死ぬ。
  */
 const ASKED_KEY = 'pike:inotify-asked'
 
@@ -244,16 +243,14 @@ function unwatchableWslUnc(shell: ShellType, root: string): boolean {
  * 古いまま）。以前はファイルツリーのパネルにだけ案内を置いていたが、そもそもその案内が
  * 出ない作りだったうえ、パネルを開いていない人には届かなかった。
  *
- * **聞くのはシェルの導入単位ごとに 1 度**（`useAgentHookCleanup` と同じ形）。断った人に
- * 切り替えのたび聞かない。以後はパネルと設定画面の帯が残る。
+ * **聞くのはシェルの導入単位ごとに 1 度**。断った人に切り替えのたび聞かない。以後は
+ * パネルと設定画面の帯が残る。
  */
 async function askToInstallInotify() {
   const target = lastTarget
   if (!target) return
-  // **`shellId` ではなく `installKey`**（`useAgentHookCleanup` と同じ鍵）。distro ごとに
-  // 1 度で、Windows の 4 シェルは同じ 1 つにまとまる。
-  // 譲り方と記録の順序は `askOnce` の doc。プロジェクトを切り替えると監視の張り直しと
-  // `useAgentHookCleanup` が同じ契機で走るので、ダイアログの取り合いは普通に起きる。
+  // **`shellId` ではなく `installKey`**。distro ごとに 1 度で、Windows の 4 シェルは同じ
+  // 1 つにまとまる。譲り方と記録の順序は `askOnce` の doc。
   if (await askOnce(ASKED_KEY, installKey(target.shell), t('watcher.installPrompt'))) installInotify()
 }
 

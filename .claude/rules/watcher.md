@@ -49,8 +49,7 @@ paths:
   `fs_watch_failed` で知らせる
 - 理由は Rust が当てる（`classify_watch_failure`）。`MissingTool` はダイアログで
   インストールを提案し（`askToInstallInotify`。聞くのはシェルの導入単位ごとに 1 度で、
-  **他のダイアログが開いていたら譲る・記録は答えのあと**＝`useAgentHookCleanup` と同じ
-  作法）、残りはパネルと設定画面の帯に出す
+  **他のダイアログが開いていたら譲る・記録は答えのあと**＝`useConfirmDialog.ts` の `askOnce`）、残りはパネルと設定画面の帯に出す
   - **`wsl.exe` が出す綴りは 1 つではない**（#396）。`CreateProcessCommon:818:
     execvpe(inotifywait) failed: …` と `CreateProcessEntryCommon:502: execvpe
     inotifywait failed 2` の両方がある。関数名も括弧の有無も WSL の版で変わるので、
@@ -66,7 +65,7 @@ paths:
 - **「聞いた」の記録は `lib/storage.ts` の `loadAskedKeys` / `rememberAskedKey`**。
   **書く直前に読み直す**のが共有している理由で、ダイアログを開く前に読んだ配列を
   そのまま書き戻すと、待っているあいだに別のウィンドウが足したキーを消す。鍵は `shellId` ではなく
-  **`installKey`**（`useAgentHookCleanup` と同じ単位）
+  **`installKey`**（distro ごとに 1 つ、Windows の 4 シェルはまとめて 1 つ）
 - **理由と文言を別々の ref にしない**（`WatchNotice` の 1 本）。3 か所すべてで対で
   代入・対でクリアされるので、分けると「理由は null なのに文言は前回のまま」という
   表せてはいけない状態が作れる。**案内の文面は computed で引く**（`t()` の結果を ref に

@@ -600,7 +600,7 @@ export const useTabStore = defineStore('tabs', () => {
   }
 
   /**
-   * pty id からターミナルタブを引く（#265）。hook が知っているのは `PIKE_PTY_ID` だけで、
+   * pty id からターミナルタブを引く（#265）。知らせが持っているのは `PIKE_PTY_ID` だけで、
    * タブ id は Pike の中にしかない。
    *
    * **`tabs` を見る**（`visibleTabs` ではない）。#264 でタブは切り替えても生きているので、
