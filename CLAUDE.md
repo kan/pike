@@ -194,7 +194,7 @@ pike/
 - **TS のテスト**: `just test-ts`（= `tsx --test tests/*.test.ts`。Node 標準の `node:test` で、フロントの純粋なロジックだけを見る。#403）
 - **Rust の整形**: `just fmt-check`（= `src-tauri/` で `cargo fmt --check`。設定は `src-tauri/rustfmt.toml`。整形するときは `just fmt`。#313）
 - **Rust**: `just clippy`（= `src-tauri/` で `cargo clippy --all-targets --features verify -- -D warnings`。`--all-targets` が無いと `#[cfg(test)]` の中だけ素通りする。`--features verify` が無いと検証バイナリが素通りする（#587）。追加の lint は `src-tauri/Cargo.toml` の `[lints.clippy]`、#382）
-- **Rust テスト**: `just test`（= `src-tauri/` で `cargo test --features verify`）
+- **Rust テスト**: `just test`（= `src-tauri/` で `cargo test --lib`。bin に書いたテストと doctest は走らないので、テストは lib に書く。#719）
 
 **`git blame` の設定を 1 回だけ入れる。** 全体を rustfmt に通したコミット（#313）で Rust の
 36 ファイルが動いているので、そのままでは blame がそこで埋まる。clone したら次を実行する:

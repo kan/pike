@@ -111,7 +111,7 @@ fmt-check:
 # 増やすなら、ここを見直すこと。
 #
 # **`--features verify` が要る**（#587）。検証バイナリ（`src/bin/`）は `required-features` の
-# 陰にあり、付けないと `--all-targets` でも飛ばされる。clippy-deep と test も同じ
+# 陰にあり、付けないと `--all-targets` でも飛ばされる。clippy-deep も同じ
 [working-directory('src-tauri')]
 clippy:
     cargo clippy --all-targets --features verify -- -D warnings
@@ -123,10 +123,15 @@ clippy:
 clippy-deep:
     cargo clippy --all-targets --features verify -- -W clippy::redundant_clone -W clippy::needless_collect -W clippy::assigning_clones
 
-# Rust のユニットテスト（検証バイナリもビルドされるよう `--features verify`。clippy のコメント）
+# **`--lib` を外さない**（#719）。外すと、テストの無い bin（`main.rs` と検証バイナリ）の
+# テストバイナリまでリンクして起動する。代わりに bin に書いたテストと doctest は走らないので、
+# テストは lib の `#[cfg(test)]` に書く（bin に書くと `tests/verifyBins.test.ts` が落とす）。
+# 検証バイナリの型検査は clippy が持つ。
+#
+# Rust のユニットテスト（lib だけ）
 [working-directory('src-tauri')]
 test:
-    cargo test --features verify
+    cargo test --lib
 
 # --- 監査（security ワークフローと同じ内容） ---
 
