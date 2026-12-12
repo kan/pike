@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 
 - **`pike <dir>` やジャンプリストからプロジェクトを開くと、余分なターミナルが 1 枚増えるのを直した**：Windows では、どのシェルのプロジェクトでも WSL が開いていました。増えたタブはセッションに保存されるので、すでに増えているものは手で閉じてください (#734)
 
+### Changes
+
+- 依存ライブラリを更新した（dompurify、marked、rustls、vue ほか）
+
 ## [0.78.0] - 2026-12-10
 
 ### Features

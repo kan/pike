@@ -53,7 +53,6 @@
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
-    "@tauri-apps/plugin-window-state": "^2.5.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-serialize": "^0.14.0",
@@ -61,17 +60,17 @@
     "@xterm/xterm": "^6.0.0",
     "codemirror-lang-raku": "^0.5.1",
     "codemirror-lang-rst": "^0.1.0",
-    "dompurify": "^3.5.0",
+    "dompurify": "^3.5.1",
     "js-beautify": "^2.0.3",
     "katex": "0.19.1",
     "lucide-vue-next": "^1.0.0",
     "markdown-it-emoji": "^3.1.0",
-    "marked": "^18.3.0",
+    "marked": "^18.4.0",
     "material-file-icons": "^2.4.0",
     "pele": "^1.13.0",
     "pinia": "^4.1.0",
     "smol-toml": "^1.9.1",
-    "vue": "^3.5.46",
+    "vue": "^3.5.47",
     "yaml": "^2.9.1"
   },
   "overrides": {
@@ -81,6 +80,7 @@
     "serialize-javascript": "^7.0.5",
     "@puppeteer/browsers": "^3.2.0",
     "glob": "^14.0.7",
+    "css-what": "^8.1.0",
     "js-beautify": {
       "editorconfig": {
         "minimatch": "^11.0.10"
@@ -88,10 +88,10 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@tauri-apps/cli": "^2.12.6",
     "@types/mocha": "^10.0.10",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^6.1.1",
     "@wdio/cli": "^9.33.1",
     "@wdio/local-runner": "^9.33.1",
     "@wdio/mocha-framework": "^9.33.1",
@@ -101,8 +101,8 @@
     "cross-env": "^10.1.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vite": "^8.4.0",
-    "vue-tsc": "^3.3.14",
+    "vite": "^8.4.1",
+    "vue-tsc": "^3.4.0",
     "webdriverio": "^9.33.1"
   }
 }
