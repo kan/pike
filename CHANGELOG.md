@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-13
+
 ### Changes
 
 - **以前の版が `settings.json` に登録した hook からの知らせを受け取らないようにした**：残っている hook は何もせずに終わります。設定タブから hook を削除する機能と、削除するかを尋ねる確認もなくしました。残っている場合の消し方はマニュアルの「以前の版が登録した hook」にあります (#738)
@@ -2109,6 +2111,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.80.0]: https://github.com/kan/pike/releases/tag/v0.80.0
 [0.79.0]: https://github.com/kan/pike/releases/tag/v0.79.0
 [0.78.0]: https://github.com/kan/pike/releases/tag/v0.78.0
 [0.77.1]: https://github.com/kan/pike/releases/tag/v0.77.1
