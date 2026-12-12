@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
+- **Claude Code の `settings.json` へ hook を登録しないようにした**：アカウントと入力待ちは、同梱の mod だけで受け取ります。登録済みの hook が残っていれば、プロジェクトを開いたときに、削除するかをシェルごとに一度だけ尋ねます。設定タブからも削除できます。Pike の外で起動した Claude Code のアカウントは、hook を消すと届かなくなります (#718)
+- **管理設定のあるマシンと Team / Enterprise の組織でも、mod がアカウントと入力待ちを知らせるようにした**：Claude Code の組み込みのプラグインが mod の一部を止めるため、hook の登録が別に要りました。Claude Code 2.1.333 以降が必要です (#718)
 - 依存ライブラリを更新した（dompurify、marked、rustls、vue ほか）
 
 ## [0.78.0] - 2026-12-10

@@ -33,7 +33,7 @@
 //! ホストに登録が残る機能は、入口で断る（`is_portable` と `ensure_installed` を読む側の
 //! 一覧が正本）:
 //! デスクトップ通知（スタートメニューのショートカットと `pike:` スキーム）、ジャンプリスト、
-//! ログイン時の起動、Claude Code の `settings.json` への hook の登録、セルフアップデート
+//! ログイン時の起動、Claude Code の `settings.json` の書き換え、セルフアップデート
 //! （updater のプラグインを載せない）。設定の同期と OS の通知はフロントが止める
 //! （`src/lib/portable.ts` を読む側）。一覧と理由は `.claude/rules/portable.md` の表。
 //!

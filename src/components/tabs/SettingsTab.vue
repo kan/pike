@@ -24,7 +24,6 @@ import {
   type AgentHookStatus,
   type AgentHookTarget,
   agentHookForget,
-  agentHookInstall,
   agentHookStatus,
   agentHookUninstall,
   autostartGet,
@@ -396,7 +395,7 @@ async function openLogDir() {
 
 /**
  * ポータブル版（#451）か。**ホストに登録を残す項目と、止めてある機能の項目を出さない**
- * （ログイン時の起動・hook の登録・デスクトップ通知・同期先・更新の確認）。`v-if` で
+ * （ログイン時の起動・hook の削除・デスクトップ通知・同期先・更新の確認）。`v-if` で
  * 消してよい「存在しない項目」の側（`settings-ui.md`）。起動中に変わらないので定数。
  * 同期先より下の項目は、ストアが同期先を「なし」と読むことで畳まれる（`stores/sync.ts`）。
  */
@@ -559,14 +558,14 @@ function moveAgentPrompt(index: number, dir: -1 | 1) {
   moveInList(settings.agentPrompts, index, dir)
 }
 
-// Claude Code の hook（#299）。**プロジェクトのシェルと root で解決する**ので、
-// プロジェクトを持たないウィンドウでは何も出さない（どの設定ディレクトリの
-// settings.json に書くかが決まらない）。
+// Claude Code のアカウントの申告（#299）と、以前の版が登録した hook の削除（#718）。
+// **プロジェクトのシェルと root で解決する**ので、プロジェクトを持たないウィンドウでは
+// 何も出さない。
 const hookStatus = ref<AgentHookStatus | null>(null)
 const hookBusy = ref(false)
 const hookError = ref<string | null>(null)
 
-/** hook の 4 つの操作が共有する包み（走っているあいだボタンを止め、失敗を出す）。 */
+/** 下の操作が共有する包み（走っているあいだボタンを止め、失敗を出す）。 */
 async function runHook(call: () => Promise<AgentHookStatus>) {
   if (hookBusy.value) return
   hookBusy.value = true
@@ -590,8 +589,7 @@ function loadHookStatus() {
 
 // **見えているあいだのプロジェクト切替で取り直す。** 設定タブは `projectId: null` の
 // シングルトンで（#264）切り替えても生き続けるので、開いたまま切り替えると一覧も
-// `active` も `declared` も前のプロジェクトのものになる。その状態で登録を押すと、Rust
-// 側は新しいシェルと root で候補を作り直すので `unknown config dir` で落ちる。
+// `active` も `declared` も前のプロジェクトのものになる。
 //
 // **可視性をキーに含めるのが要点**: 含めないと、一度開いたら以後セッション中ずっと、
 // 見てもいない設定タブのために切替のたびに WSL ホームの UNC 走査が走る（`activeRoot` は
@@ -613,22 +611,22 @@ watch(
 )
 
 /**
- * hook を足す / 外す。**どちらも利用者の設定ファイルを書き換える**ので、対象の
- * ファイルとコマンド行を見せてから確認する。
+ * 以前の版が登録した hook を消す。**利用者の設定ファイルを書き換える**ので、対象の
+ * ファイルと消えるコマンド行を見せてから確認する。
  */
-async function editHook(target: AgentHookTarget, remove: boolean) {
+async function removeHook(target: AgentHookTarget) {
   if (hookBusy.value) return
-  const key = remove ? 'settings.agentHookConfirmRemove' : 'settings.agentHookConfirm'
-  const ok = await confirmDialog(t(key, { path: target.settingsPath, command: target.command }))
+  const ok = await confirmDialog(
+    t('settings.agentHookConfirmRemove', { path: target.settingsPath }),
+    target.commands.join('\n'),
+  )
   if (!ok) return
-  const write = remove ? agentHookUninstall : agentHookInstall
-  runHook(() => write(projectStore.shellForIO, projectStore.activeRoot, distros.value, target))
+  runHook(() => agentHookUninstall(projectStore.shellForIO, projectStore.activeRoot, distros.value, [target]))
 }
 
 /**
  * 受け取った申告を捨てる。**逃げ道として要る**: 申告は `.envrc` とシェルの環境変数より
- * 優先されるので、hook を入れていないアカウントへ起動ラッパーを切り替えると、古い申告が
- * そのプロジェクトを恒久的に古いアカウントへ縛る。
+ * 優先されるので、mod を止めると、最後の申告がそのプロジェクトを古いアカウントへ縛り続ける。
  */
 function forgetHook() {
   runHook(() => agentHookForget(projectStore.shellForIO, projectStore.activeRoot, distros.value))
@@ -1194,46 +1192,34 @@ const PREVIEW_LINES = [
         </SettingGroup>
 
         <SettingGroup title-key="settings.groupIntegration">
-          <!--
-            同梱の Claude Code の mod（#437）。**hook の登録より上に置く**: こちらが効いて
-            いれば下の登録は要らない（古い Claude Code と、mod を止めている環境のために残す）。
-          -->
+          <!-- 同梱の Claude Code の mod（#437）。下の 2 つ（アカウントと知らせ）の出所。 -->
           <SettingItem label-key="settings.agentMod" hint-key="settings.agentModHint">
             <SettingToggle v-model="settings.agentMod" :options="ON_OFF" />
           </SettingItem>
 
           <!--
-            Claude Code の hook（#299）。**「登録済み」と「申告が届いた」は別に出す**:
-            settings.json に書いてあることは、そのマシンで実際に claude が Pike を
-            呼べていることを意味しない（PATH に pike.exe が無い、等）。効いているかを
-            言うのは申告のほうなので、両方を並べる。
+            Claude Code のアカウントの申告（#299）。以前の版が登録した hook（#718）は、
+            残っているときだけ一覧にして消せるようにする。
           -->
           <SettingItem v-if="!portable" label-key="settings.agentHook" hint-key="settings.agentHookHint" wide>
             <p v-if="!projectStore.activeRoot" class="setting-hint">{{ t('settings.agentHookNoProject') }}</p>
             <template v-else-if="hookStatus">
-              <div class="setting-list">
-                <div
-                  v-for="target in hookStatus.targets"
-                  :key="`${target.installKey}:${target.configDir}`"
-                  class="setting-list-row"
-                >
-                  <code class="setting-list-name hook-dir selectable">{{ target.configDir }}</code>
-                  <span v-if="target.active" class="hook-badge">{{ t('settings.agentHookActive') }}</span>
-                  <span v-if="target.registered" class="setting-hint hook-done" :title="target.command">{{ t('settings.agentHookRegistered') }}</span>
-                  <button v-else class="add-cmd-btn" :disabled="hookBusy" :title="target.command" @click="editHook(target, false)">
-                    <Plus :size="14" :stroke-width="2" /> {{ t('settings.agentHookInstall') }}
-                  </button>
-                  <!--
-                    削除は `hasAny`（1 本でもあるか）で出す。`registered`（全部揃っているか）
-                    だと、#299 の版が書いた 1 本だけのファイルは「未登録」なので、**一度
-                    登録し直さないと消せない**（理由は Rust 側の `HookTarget::has_any`）。
-                  -->
-                  <button v-if="target.hasAny" class="icon-btn danger" :disabled="hookBusy" :title="t('settings.agentHookRemove')" @click="editHook(target, true)">
-                    <Trash2 :size="14" :stroke-width="2" />
-                  </button>
+              <template v-if="hookStatus.targets.length > 0">
+                <p class="setting-hint">{{ t('settings.agentHookRegistered') }}</p>
+                <div class="setting-list">
+                  <div
+                    v-for="target in hookStatus.targets"
+                    :key="`${target.installKey}:${target.configDir}`"
+                    class="setting-list-row"
+                  >
+                    <code class="setting-list-name hook-dir selectable">{{ target.configDir }}</code>
+                    <span v-if="target.active" class="hook-badge">{{ t('settings.agentHookActive') }}</span>
+                    <button class="icon-btn danger" :disabled="hookBusy" :title="t('settings.agentHookRemove')" @click="removeHook(target)">
+                      <Trash2 :size="14" :stroke-width="2" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <p v-if="hookStatus.targets.length === 0" class="setting-hint">{{ t('settings.agentHookNoTarget') }}</p>
+              </template>
               <p class="setting-hint hook-declared">
                 <span>
                   {{ t('settings.agentHookDeclared') }}:
@@ -1254,10 +1240,7 @@ const PREVIEW_LINES = [
             <p v-if="hookError" class="setting-hint hook-error">{{ hookError }}</p>
           </SettingItem>
 
-          <!--
-            入力待ちの通知（#265）。**hook の下に置く**: 届くのは hook を登録した
-            アカウントのぶんだけなので、上の項目がこの設定の前提になっている。
-          -->
+          <!-- 入力待ちの通知（#265）。Claude Code のぶんは、上の mod が動いているときに届く。 -->
           <SettingItem label-key="settings.agentNotify" hint-key="settings.agentNotifyHint">
             <SettingToggle v-model="settings.agentNotify" :options="AGENT_NOTIFY_OPTIONS" />
           </SettingItem>
@@ -2086,14 +2069,7 @@ const PREVIEW_LINES = [
   border-color: var(--accent);
 }
 
-.add-cmd-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-  border-color: var(--border);
-  background: transparent;
-}
-
-/* hook の登録先（#299）。パスは長いので折り返す。 */
+/* 設定ディレクトリ（#299）。パスは長いので折り返す。 */
 .hook-dir {
   word-break: break-all;
   font-family: var(--font-mono, monospace);
@@ -2106,11 +2082,6 @@ const PREVIEW_LINES = [
   background: var(--accent);
   color: var(--bg-primary);
   font-size: 12px;
-}
-
-/* 色と寸法は共有の `.setting-hint`（theme.css）。ここは縮ませない指定だけ。 */
-.hook-done {
-  flex: 0 0 auto;
 }
 
 .hook-declared {

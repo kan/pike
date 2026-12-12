@@ -2186,8 +2186,6 @@ pub fn run() {
             pike_path::pike_path_check,
             agent_usage::agent_usage,
             agent_hook::agent_hook_status,
-            agent_hook::agent_hook_install,
-            agent_hook::agent_hook_install_missing,
             agent_hook::agent_hook_uninstall,
             agent_hook::agent_hook_forget,
             issues::issues_cli_available,

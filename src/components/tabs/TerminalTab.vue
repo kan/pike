@@ -5,7 +5,6 @@ import { Terminal } from '@xterm/xterm'
 import { Bot, ChevronDown, ChevronLeft, MessageSquareText } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useAgentMenu } from '../../composables/useAgentMenu'
-import { expectAgentReport } from '../../composables/useAgentRun'
 import { confirmDialog, confirmWithOption } from '../../composables/useConfirmDialog'
 import { copyOnSelect } from '../../composables/useCopyOnSelect'
 import {
@@ -204,19 +203,7 @@ function runAgentCommand(command: string, dir?: string | null) {
   const line = dir && shell ? runInDir(shell, dir, command) : command
   ptyWrite(ptyId, `${line}\r`).catch(() => {})
   tabStore.setLaunchedCommand(props.tabId, command)
-  expectReport(ptyId, command)
   terminal?.focus()
-}
-
-/**
- * 起動したエージェントから mod の報告が届くかを見張る（#437。`expectAgentReport` の doc）。
- * 渡すのは**このターミナルの**シェルと場所で、今のプロジェクトのものとは限らない。
- */
-function expectReport(pty: string, command: string) {
-  const tab = terminalTab()
-  const root = tab?.cwd ?? projectStore.activeRoot
-  if (!root) return
-  expectAgentReport(pty, command, modLoaded, { shell: tab?.shell ?? projectStore.shellForIO, root })
 }
 
 /** This tab's terminal record — the store owns its shell and cwd. */
@@ -424,8 +411,6 @@ let ptyId: string | null = null
  * xterm の返事（`onData`）だけ。
  */
 let spawningId: string | null = null
-/** このターミナルを開いたときに、同梱の mod を読み込ませたか（#437）。設定の今の値ではない。 */
-let modLoaded = false
 /** `SPAWN_STALL_MS` / `NO_OUTPUT_MS` の見張り（#459）。用が済んだら null。 */
 let spawnWatchdog: ReturnType<typeof setTimeout> | null = null
 let outputWatchdog: ReturnType<typeof setTimeout> | null = null
@@ -961,9 +946,7 @@ onMounted(async () => {
   const rows = terminal.rows
 
   // mod を読み込ませるかは spawn のたびに渡す（#437。効くのは次に開くターミナルから）。
-  // 運ばれてきたタブは起こしたときの値を知らないので、今の設定で代える。
   const spawnOpts = { cwd: tabData?.cwd, shell: tabData?.shell, agentMod: settingsStore.agentMod }
-  modLoaded = spawnOpts.agentMod
 
   let spawnedAt = 0
   // 戻らないまま黙って黒い画面で残さない（#459。`SPAWN_STALL_MS` の doc）。
@@ -1144,7 +1127,6 @@ onMounted(async () => {
       const { shell, cwd } = tabData
       const line = dir && shell && rootKey(dir) !== rootKey(cwd ?? '') ? runInDir(shell, dir, startLine) : startLine
       initLines.push(buildAutoStartLine(line, shellKind, tabData.closeOnExit))
-      expectReport(currentPtyId, startLine)
     } else if (initLines.length > 0) {
       initLines.push(clearCmd)
     }

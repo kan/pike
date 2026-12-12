@@ -1759,41 +1759,32 @@ export async function agentLiveSessionResumeDir(
   return invoke<string | null>('agent_live_session_resume_dir', { shell, configDir, cwd, sessionId })
 }
 
-// Claude Code の hook からのアカウント申告（#299）
+// Claude Code からのアカウントの申告（#299）と、以前の版が登録した hook の削除（#718）
 
-/**
- * hook の登録の状態。正本は Rust の `src-tauri/src/agent_hook.rs`。
- *
- * `registered`（`settings.json` に書いてあるか）と `declared`（実際に申告が届いたか）は
- * 別物で、**効いているかを言うのは後者**。登録した直後はまだ null で、次に claude を
- * 起動したときに埋まる。
- */
+/** 設定ディレクトリ 1 つ。正本は Rust の `src-tauri/src/agent_hook.rs`。 */
 export interface AgentHookTarget {
-  /** そのシェルから見た設定ディレクトリ。`agentHookInstall` の宛先の指定にも使う。 */
+  /** そのシェルから見た設定ディレクトリ。 */
   configDir: string
   settingsPath: string
-  /** このマシンで登録する hook が全部入っているか。 */
-  registered: boolean
-  /** Pike の行が 1 本でもあるか。**削除ボタンはこちらで出す**（Rust 側の doc が正本）。 */
-  hasAny: boolean
+  /** 残っている Pike の行。 */
+  commands: string[]
   /** 今の解決結果がここを指しているか。 */
   active: boolean
-  /** この宛先を使うインストール（`wsl:<distro>` / ホスト）。install / uninstall に渡す。 */
+  /** この宛先を使うインストール（`wsl:<distro>` / ホスト）。 */
   installKey: string
-  /** この宛先に書く（書いた）コマンド行。シェルによって違う。 */
-  command: string
 }
 
 export interface AgentHookStatus {
-  /** 登録できる設定ディレクトリ。**アカウントごと・シェルごとにある**（#299）。 */
+  /** Pike の行が残っている設定ディレクトリ。**アカウントごと・シェルごとにある**（#299）。 */
   targets: AgentHookTarget[]
+  /** このプロジェクトについて最後に申告された設定ディレクトリ。 */
   declared: string | null
 }
 
 /**
  * `distros` を渡すのは、**候補をプロジェクトのシェルに絞らない**ため（#299）。hook は
- * アカウントごとに持つものなので、Windows のプロジェクトを開いていても WSL の
- * `~/.claude` を登録できる必要がある。検出はフロントが済ませているものを使い回す
+ * アカウントごとに登録していたので、Windows のプロジェクトを開いていても WSL の
+ * `~/.claude` に残った行を消せる必要がある。検出はフロントが済ませているものを使い回す
  * （Rust 側で `wsl.exe` をもう 1 本起こさない）。
  */
 export async function agentHookStatus(
@@ -1804,47 +1795,21 @@ export async function agentHookStatus(
   return invoke<AgentHookStatus>('agent_hook_status', { shell, projectRoot, distros })
 }
 
-/** その設定ディレクトリの `settings.json` へ hook を足す。冪等。 */
-export async function agentHookInstall(
-  shell: ShellType,
-  projectRoot: string,
-  distros: string[],
-  target: AgentHookTarget,
-): Promise<AgentHookStatus> {
-  return invoke<AgentHookStatus>('agent_hook_install', {
-    shell,
-    projectRoot,
-    distros,
-    configDir: target.configDir,
-    installKey: target.installKey,
-  })
-}
-
-/** 未登録の候補すべてへまとめて登録する。起動時の提案（1 回きり）が使う。 */
-export async function agentHookInstallMissing(
-  shell: ShellType,
-  projectRoot: string,
-  distros: string[],
-): Promise<AgentHookStatus> {
-  return invoke<AgentHookStatus>('agent_hook_install_missing', { shell, projectRoot, distros })
-}
-
 /**
- * 足した hook を取り除く。**消えるのは Pike が足した行だけ**。受け取った申告も
- * 一緒に捨てる（残すと、hook を外したのにそのプロジェクトが申告に縛られる）。
+ * 以前の版が登録した hook を取り除く。**消えるのは Pike が足した行だけ**。1 つでも消せれば
+ * 成功で、残ったものは返り値の `targets` で分かる。全部失敗したときだけ reject する。
  */
 export async function agentHookUninstall(
   shell: ShellType,
   projectRoot: string,
   distros: string[],
-  target: AgentHookTarget,
+  targets: AgentHookTarget[],
 ): Promise<AgentHookStatus> {
   return invoke<AgentHookStatus>('agent_hook_uninstall', {
     shell,
     projectRoot,
     distros,
-    configDir: target.configDir,
-    installKey: target.installKey,
+    targets: targets.map(({ configDir, installKey }) => ({ configDir, installKey })),
   })
 }
 

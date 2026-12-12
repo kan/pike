@@ -51,7 +51,7 @@ macOS はローカルのシェルで開発できるところまで対応する�
 | `ci.md` | CI パネル（GitHub Actions / CircleCI の実行の一覧・再実行・中止、#457） |
 | `panels.md` | 診断パネル（Problems）とタスクランナー |
 | `agent.md` | エージェントの一覧と起動・シェルへの問い合わせ（エージェントはターミナルで動かす、#275） |
-| `agent-hook.md` | 入力待ちの知らせ・デスクトップ通知・hook による申告・`CLAUDE_CONFIG_DIR` |
+| `agent-hook.md` | 同梱の mod・入力待ちの知らせ・デスクトップ通知・アカウントの申告・`CLAUDE_CONFIG_DIR` |
 | `agent-usage.md` | トークン使用量とレート制限の表示 |
 | `docker.md` | bollard 連携・compose の探索・ログ・ポートフォワード |
 | `db.md` | 簡易 DB ビューワ（mysql / psql の CLI を叩く・固定の SQL と識別子の引用・パスワードの渡し方・出力の読み方、#632） |

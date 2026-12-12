@@ -67,8 +67,8 @@ verify = []
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-# `preserve_order`: 読んだ JSON のキー順を保つ。利用者の `settings.json` へ hook を
-# 足す（#299）ときに、触っていないキーまで並び替えて返さないため。
+# `preserve_order`: 読んだ JSON のキー順を保つ。利用者の `settings.json` から以前の
+# 版が足した hook を消す（#718）ときに、触っていないキーまで並び替えて返さないため。
 #
 # **クレート全体に効く。** タスク検出（`tasks.rs`）が `package.json` / `deno.json` の
 # object を `iter()` で回すので、npm scripts と deno tasks の並びもアルファベット順から

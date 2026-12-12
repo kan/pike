@@ -507,23 +507,22 @@ export default {
   'settings.agentMod': 'Claude Code に Pike の mod を読み込ませる',
   'settings.agentModHint':
     'Pike のターミナルで起動した Claude Code（2.1.287 以降）に、Pike 同梱の mod を読み込ませます。settings.json を書き換えずに、アカウント・入力待ちの知らせ・レート制限・ターミナルごとの状態（実行中かどうかとコンテキストの使用量）を受け取れます。mod は Claude Code のプロセスの中で動き、Pike へ知らせる以外のことはしません。切り替えは次に開くターミナルから効きます。',
-  'settings.agentHook': 'Claude Code の hook',
+  'settings.agentHook': 'Claude Code のアカウント',
   'settings.agentHookHint':
-    'mod を使えない環境（古い Claude Code、mod を止めている設定）と、Pike の外で起動した Claude Code のための登録です。セッションの開始時に、動いている Claude Code から設定ディレクトリ（どのアカウントか）を受け取ります。起動ラッパーで CLAUDE_CONFIG_DIR を切り替えている場合でも、使用量・アカウント表示・セッション一覧が実際のアカウントのものになります。',
-  'settings.agentHookNoProject': 'プロジェクトを開いているウィンドウで登録してください。',
-  'settings.agentHookNoTarget': '設定ディレクトリが見つかりません。',
+    'mod が知らせてきた設定ディレクトリ（どのアカウントで動いているか）です。起動ラッパーで CLAUDE_CONFIG_DIR を切り替えている場合でも、使用量・アカウント表示・セッション一覧が実際のアカウントのものになります。',
+  'settings.agentHookNoProject': 'プロジェクトを開いているウィンドウで確認してください。',
   'settings.agentHookActive': 'このプロジェクトで使用中',
-  'settings.agentHookRegistered': '登録済み',
+  'settings.agentHookRegistered':
+    '以前の Pike が登録した hook が、次の設定ディレクトリの settings.json に残っています。mod を読み込ませていれば不要なので、削除できます。',
   'settings.agentHookDeclared': '受け取った値',
-  'settings.agentHookPending': 'まだ届いていません（次に Claude Code を起動したときに届きます）',
-  'settings.agentHookInstall': 'hook を登録',
+  'settings.agentHookPending': 'まだ届いていません（Pike のターミナルで Claude Code を起動すると届きます）',
   'settings.agentHookRemove': 'hook を削除',
   'settings.agentHookForget': '受け取った値を捨てて推測に戻す',
   'settings.agentNotify': '入力待ちの知らせ',
   'settings.agentNotifyWaiting': '入力待ちのみ',
   'settings.agentNotifyAll': '完了も',
   'settings.agentNotifyHint':
-    'hook を登録したアカウントの Claude Code が入力を待ったとき、タスクバーのボタンを点滅させ、タブとプロジェクトに緑の点を付けます。OSC 7501 で状態を知らせるプログラムが入力を待ったときと、エラーで止まったときも同じです（終わったときは「完了も」を選んだときだけ）。見えているタブでは何もしません（Windows のみ）。',
+    'Pike の mod を読み込んだ Claude Code が入力を待ったとき、タスクバーのボタンを点滅させ、タブとプロジェクトに緑の点を付けます。OSC 7501 で状態を知らせるプログラムが入力を待ったときと、エラーで止まったときも同じです（終わったときは「完了も」を選んだときだけ）。見えているタブでは何もしません（Windows のみ）。',
   'settings.agentNotifyIdle': '待たせているだけの知らせも出す',
   'settings.agentNotifyIdleHint':
     'エージェントが 60 秒なにも受け取っていないときにも知らせます。長く動くサブエージェントの終わりを待っているあいだにも出るので、既定では出しません。オフのあいだは、タブとプロジェクトの点も付きません。',
@@ -539,12 +538,10 @@ export default {
   'programStatus.error': '{name} がエラーで止まりました',
   'programStatus.working': '{name} が実行中です',
   'programStatus.workingProgress': '{name} が実行中です（{progress}%）',
-  'settings.agentHookOffer':
-    'Claude Code の設定ディレクトリが見つかりました。\n\n{dirs}\n\nPike と連携する hook を登録しますか？\n登録すると、使用量・アカウント表示・セッション一覧が実際のアカウントのものになり、エージェントが入力を待ったときに通知が届きます。\n\n各ディレクトリの settings.json に hook を追加します。設定タブからいつでも解除できます。',
-  'settings.agentHookPartial': 'hook を登録できませんでした: {dirs}',
-  'settings.agentHookConfirm':
-    '{path} に次の hook を追加します。\n\n{command}\n\nセッションの開始（アカウントの申告）と、入力待ち・応答の終了（通知）で呼ばれます。他の設定は変更しません。',
-  'settings.agentHookConfirmRemove': '{path} から次の hook を削除します。\n\n{command}\n\n他の hook は残ります。',
+  'settings.agentHookCleanup':
+    '以前の Pike が登録した Claude Code の hook が、次のファイルに残っています。\n\n{files}\n\n今は Pike の mod が同じことをします。この hook を削除しますか？\n\n次のときは残してください。\n- Claude Code が 2.1.333 より古い\n- Pike の外で起動した Claude Code のアカウントも受け取りたい\n\n消すのは Pike が追加した hook だけです。あとで設定タブからも削除できます。',
+  'settings.agentHookPartial': 'hook を削除できませんでした: {files}',
+  'settings.agentHookConfirmRemove': '{path} から次の hook を削除します。他の hook は残ります。',
   'settings.editorTheme': 'テーマ',
   'settings.minimap': 'ミニマップ',
   'settings.autoSave': '自動保存',

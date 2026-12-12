@@ -17,9 +17,10 @@
 //! ## 古い Claude Code と、mod を止めている環境
 //!
 //! mod は 2.1.287 以降が要る。**それより古い版や、`disableAllHooks`・組織のポリシーで mod が
-//! 止まる環境では、環境変数が無視されるだけ**で、`settings.json` に登録した hook（#299 /
-//! #265）がこれまでどおり動く。両方が動く環境で通知が二重にならないよう、mod は自分が
-//! 動いている目印（`agent_hook::MOD_ENV`）を立て、settings 側の hook はそれを見て黙る。
+//! 止まる環境では、環境変数が無視されるだけ**で、Pike には何も届かない（`settings.json` へ
+//! hook を登録する代わりの道は #718 でやめた）。以前の版が登録した行が残っていれば、それが
+//! 動く。両方が動く環境で通知が二重にならないよう、mod は自分が動いている目印
+//! （`agent_hook::MOD_ENV`）を立て、残っている hook はそれを見て黙る。
 //!
 //! ## `classic.*` だけが飛ばされる環境（#527）
 //!
@@ -28,17 +29,13 @@
 //! mod の下の段へ直接送る（`next.to`）。**そのとき mod は読み込まれていても `classic.*` の
 //! hook だけが呼ばれない**（`session.start` / `turn.*` / `session.*` は届く）。
 //!
-//! - 目印は `classic.SessionStart` で立てるので、飛ばされる環境では立たず、settings の hook が
-//!   入力待ちの知らせと申告を運ぶ。**目印を classic 以外のイベントへ移さないこと**: 移すと
-//!   settings の hook まで黙り、知らせが何も届かなくなる
-//! - セッションの開始は、ターンの始まりに id が変わっていれば報告する（`register.ts` の
-//!   `reportSessionIfChanged`。`session.start` は `/clear` と `/resume` のあとに来ないので使わない）。
-//!   classic から来た開始だけが `--classic` を持ち、フロントはそれが届かないターミナルで
-//!   settings の hook の登録を勧める（`useAgentRun` の `expectAgentReport`）
-//! - レートの報告は、記録の場所を拾えていなければ設定ディレクトリを mod が組み立てて渡す
-//!   （`register.ts` の `configDirOf`）
-//! - **許可待ちの即時の知らせ（`classic.PermissionRequest`）には代わりが無い。** settings の
-//!   `Notification` hook から約 6 秒遅れで届き、タブの状態は `waiting` にならない
+//! **だから `classic.*` に頼らない**（#718）。待ち・放置・`/clear` は `session.state` と
+//! `session.load`、完了は `turn.complete`、申告は `session.start` で取る。前の 2 つは 2.1.333
+//! からのイベントなので、それより古い版でだけ `classic.*` を使う（`register.ts` の
+//! `stateEvents`）。**古い版で、かつ `classic.*` が飛ばされる環境では、待ちの知らせが届かない。**
+//!
+//! **イベントの名前は、最低の版に無いものを `on` に書かないこと。** 書いてあるだけで mod 全体の
+//! 読み込みが断られ、何も届かなくなる（`register.ts` の `session.*` のコメント）。
 //!
 //! ## 届かないもの
 //!

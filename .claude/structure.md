@@ -38,7 +38,7 @@ pike/
 │       ├── lib.rs             # Tauri Builder 設定・コマンド登録
 │       ├── types.rs           # ShellConfig・WSL_EXTRA_PATH・bash_quote 等の共通型/ヘルパー
 │       ├── agents.rs          # PATH にあるエージェントの検出（#275。一覧はフロントの表）
-│       ├── agent_hook.rs      # エージェントの hook からの申告を受ける口（#299。`pike agent-hook`）
+│       ├── agent_hook.rs      # mod からの申告と知らせを受ける口（#299。`pike agent-hook`）と、以前の版が登録した hook の削除（#718）
 │       ├── agent_mod.rs       # 同梱の Claude Code の mod の配置と、読み込ませる環境変数（#437。本体は src-tauri/claude-mod/）
 │       ├── app_log.rs         # ログファイル（インストール版でも書く・フロントのエラーの受け口・フォルダを開く、#415）
 │       ├── autostart.rs       # ログイン時の起動（HKCU の Run キー、Windows のみ、#419）
@@ -251,7 +251,7 @@ pike/
 │   │   ├── vuePreview.ts      # vue-preview の検出（シェル単位、#397）
 │   │   └── statusMessage.ts   # StatusBar 汎用メッセージ（jumpTo 進捗等）
 │   ├── composables/
-│   │   ├── useAgentHookPrompt.ts  # hook の登録をシェルごとに 1 度だけ聞く（#299 / #265）
+│   │   ├── useAgentHookCleanup.ts  # 以前の版が登録した hook を消すか、シェルごとに 1 度だけ聞く（#718）
 │   │   ├── useAgentMenu.ts    # エージェントの起動メニューの構成と再開一覧（#375。ターミナルの起動ボタンとタブバーの ▾ で共有）
 │   │   ├── useAgentNotice.ts  # エージェントの入力待ちを受けて通知する（#265）
 │   │   ├── useAgentRun.ts  # ターミナルで動くエージェントの状態を受けてタブへ写す（#437）

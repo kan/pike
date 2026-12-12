@@ -13,7 +13,7 @@ import TabPane from './components/layout/TabPane.vue'
 import MoveProjectMenu from './components/MoveProjectMenu.vue'
 import ProjectSwitcher from './components/ProjectSwitcher.vue'
 import QuickOpen from './components/QuickOpen.vue'
-import { offerAgentHook } from './composables/useAgentHookPrompt'
+import { offerAgentHookCleanup } from './composables/useAgentHookCleanup'
 import { initAgentNotice } from './composables/useAgentNotice'
 import { initAgentRun } from './composables/useAgentRun'
 import { useAppMenu } from './composables/useAppMenu'
@@ -346,19 +346,15 @@ onMounted(async () => {
 
   await initCliOpen()
 
-  // Claude Code の hook を入れるか、シェルごとに 1 度だけ聞く（#299 / #265）。プロジェクトが
-  // 決まってからでないと候補のシェルが決まらないので、復元の後に置く。**await しない**:
-  // 起動の続き（クロスウィンドウの listener・beforeunload・トレイ周り）をダイアログの
-  // 答えで止めない（`adoptProject` が登録を聞くのと同じ理由）。
-  //
-  // **切り替えたときにも聞く。** hook は設定ディレクトリごとに要り、その置き場はシェルで
-  // 変わるので、Windows のプロジェクトで登録しただけでは WSL 側に何も入らない。聞くかの
-  // 判断（シェル単位の記録と、同梱の mod が運ぶ環境では聞かないこと #437）は
-  // `offerAgentHook` が持つので、ここは契機を渡すだけ。
+  // 以前の Pike が登録した Claude Code の hook を消すか、シェルごとに 1 度だけ聞く（#718）。
+  // プロジェクトが決まってからでないと候補のシェルが決まらないので、復元の後に置く。
+  // **await しない**: 起動の続き（クロスウィンドウの listener・beforeunload・トレイ周り）を
+  // ダイアログの答えで止めない（`adoptProject` が登録を聞くのと同じ理由）。聞くかの判断は
+  // `offerAgentHookCleanup` が持つので、ここは契機を渡すだけ。
   watch(
     () => projectStore.currentProject?.id,
     () => {
-      offerAgentHook().catch(() => {})
+      offerAgentHookCleanup().catch(() => {})
     },
     { immediate: true },
   )
