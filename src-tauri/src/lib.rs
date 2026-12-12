@@ -669,9 +669,11 @@ fn handle_second_instance(app: &AppHandle, args: &[String], cwd: &str) {
             // 3. Registered but no window → new window for that project.
             //    (A transient project cannot reach here: its entry is dropped
             //    with the window, so a match implies a live window.)
+            //    **アクションは渡さない**（#734）。プロジェクトは `window_projects` から開かれ、
+            //    ターミナルもそこで用意される。渡すとフロントがもう 1 枚足す。
             if let Some(id) = existing {
                 log::debug!("[single-instance] dir: open project {id} in new window");
-                build_project_window(app, &id, Some(action));
+                build_project_window(app, &id, None);
                 return;
             }
 
@@ -1868,6 +1870,9 @@ pub fn run() {
                     if let (Some(id), Some(state)) = (id, app.try_state::<project::ProjectState>())
                     {
                         project::set_window_project(&state, "main", &id);
+                        // 割り当てで用は済んだので、フロントには渡さない（#734。起動中の
+                        // 経路と同じ）。渡すとターミナルがもう 1 枚増える。
+                        action = cli::CliAction::None;
                     }
                 }
             }
