@@ -991,13 +991,13 @@ impl ShellConfig {
     /// `run_shell_line` との違いは「どんな環境で走るか」。あちらは非対話で、rc ファイルを
     /// 読まない。**利用者の PATH は rc の中にある**ことが多く（nvm / fnm / asdf / mise /
     /// Homebrew はどれもそう）、Pike のターミナルは対話シェルなので、**ターミナルと同じ
-    /// 答えが欲しい問いはこちらを通す**。
+    /// 答えが欲しい問いはこちらを通す**。例外は `pike_path`: WSL のターミナルはログイン
+    /// シェルではないので、ログインシェルの PATH と違いうることまで問う側は自分で起こす。
     ///
     /// 契約が 3 つあり、**呼び出し側に書かせない**（`claude_usage/config.rs` の環境変数
     /// プローブと `agents.rs` の検出が同じものを 2 回書いていた）:
     ///
-    /// - **`unset HISTFILE` を先頭に置く。** 対話シェルは終了時に履歴を書き戻すので、
-    ///   落とさないと `HISTSIZE` の設定次第でプローブが利用者の `.bash_history` を削りうる
+    /// - **履歴を触らせない**（[`interactive_script`]）
     /// - **終了コードは見ない。** 対話シェルは job control の警告を出すし、`.bashrc` の
     ///   中身次第で非 0 で終わる
     /// - **起こすのは WSL なら distro の `bash`、ローカル Unix なら利用者のログインシェル**
@@ -1011,9 +1011,8 @@ impl ShellConfig {
             return None;
         }
         let program = self.login_shell_program();
-        let script = format!("unset HISTFILE\n{script}\nexit 0");
         let out = self
-            .run_with_timeout(&program, &["-lic", &script], timeout)
+            .run_with_timeout(&program, &["-lic", &interactive_script(script)], timeout)
             .ok()?;
         Some(into_lossy_string(out.stdout))
     }
@@ -1027,6 +1026,13 @@ impl ShellConfig {
             _ => self.unix_program(),
         }
     }
+}
+
+/// 対話の bash / zsh に渡す行を包む。**`unset HISTFILE` を先頭に置く**: 対話シェルは終了時に
+/// 履歴を書き戻すので、落とさないと `HISTSIZE` の設定次第でプローブが利用者の
+/// `.bash_history` を削りうる。
+pub(crate) fn interactive_script(body: &str) -> String {
+    format!("unset HISTFILE\n{body}\nexit 0")
 }
 
 /// `run_login_script` に待てる時間。**呼び出し側に置かない**: rc を読ませるぶん非対話より
@@ -1065,7 +1071,7 @@ fn spawn_piped(mut cmd: Command, label: &str) -> Result<std::process::Child, Str
 
 /// Pipe stdout/stderr, spawn `cmd`, and wait up to `timeout`, returning the raw
 /// Output regardless of exit status (the process tree is killed on timeout).
-fn spawn_with_timeout(
+pub(crate) fn spawn_with_timeout(
     cmd: Command,
     label: &str,
     timeout: Duration,

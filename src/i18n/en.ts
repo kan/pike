@@ -1479,7 +1479,26 @@ export default {
   'agentStatus.stateIdle': 'Idle',
   'agentStatus.context': 'Context',
 
+  // ターミナルのシェルから pike.exe が見つからない（#717）
+  'pikePath.message':
+    'pike.exe was not found from {shell} terminals.\n\nIn this shell, opening files with pike <file> and a GIT_EDITOR set to pike.exe --wait do not work.\n\n{advice}\n\nOnce fixed, open a new terminal or click "Check again".',
+  'pikePath.adviceWsl':
+    'Check these two:\n- ~/.bashrc or similar overwrites PATH (export PATH=... must include the original $PATH)\n- appendWindowsPath is false under [interop] in /etc/wsl.conf (after changing it, restart with wsl --shutdown)',
+  'pikePath.adviceGitBash':
+    'Check whether ~/.bash_profile or ~/.bashrc overwrites PATH (export PATH=... must include the original $PATH).',
+  'pikePath.advicePowershell':
+    'Check whether your profile ($PROFILE) overwrites $env:PATH (it must include the original $env:PATH).',
+  'pikePath.mute': "Don't notify for this shell",
+  'pikePath.close': 'Close',
+  'pikePath.recheck': 'Check again',
+  'pikePath.checking': 'Looking for pike.exe in {shell}…',
+  'pikePath.found': 'pike.exe was found from {shell}',
+  'pikePath.stillMissing': 'pike.exe is still not found from {shell}',
+  'pikePath.unknown': 'Could not check {shell}',
+
   // StatusBar
+  'statusBar.pikePath': 'pike not found',
+  'statusBar.pikePathHint': 'pike.exe was not found from: {shells} (click for the cause and the fix)',
   'statusBar.admin': 'Admin',
   'statusBar.transient': 'unregistered',
   'statusBar.transientRegisterHint':

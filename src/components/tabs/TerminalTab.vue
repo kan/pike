@@ -58,6 +58,7 @@ import {
 } from '../../lib/terminalLinks'
 import { elevated } from '../../lib/window'
 import { useAgentStore } from '../../stores/agents'
+import { usePikePathStore } from '../../stores/pikePath'
 import { useProjectStore } from '../../stores/project'
 import { TERM_SCROLLBAR_WIDTH, useSettingsStore } from '../../stores/settings'
 import { useStatusMessageStore } from '../../stores/statusMessage'
@@ -137,6 +138,7 @@ const statusMessage = useStatusMessageStore()
  * 検出を通してから出す。
  */
 const agentStore = useAgentStore()
+const pikePathStore = usePikePathStore()
 /**
  * メニューの構成と再開一覧の取得は `useAgentMenu`（#375 でタブバーの ▾ と共有）。
  * ここが渡すのは「どのシェルの起動行か」「どこの履歴を引くか」「選んだら何をするか」の 3 つ。
@@ -252,10 +254,16 @@ async function sessionsWhere(epoch: number): Promise<{ shell: ShellType; root: s
  * パネルの `gh` と同じ理由。**ボタンを出すかどうかが答えに依存する**ので、メニューを
  * 開くまで遅らせられない。実際に聞くかはストアが決める（同じシェルなら何もしない）ので、
  * 2 枚目以降のタブは IPC も飛ばない。
+ *
+ * `pike.exe` が見つかるか（#717）も同じ契機で、同じく待たずに調べる。**こちらはプロジェクトの
+ * シェルに読み替えない**: シェルの指定が無いタブは `pty_spawn` が既定の distro を起こすので、
+ * 読み替えると画面に出ているのと違うシェルの答えになる。どの distro か分からないので調べない。
  */
-function detectAgents() {
+function probeShell(spawned = false) {
   const tabData = terminalTab()
-  void agentStore.detect(tabData?.shell ?? projectStore.currentProject?.shell, tabData?.cwd ?? projectStore.activeRoot)
+  const shell = tabData?.shell ?? projectStore.currentProject?.shell
+  void agentStore.detect(shell, tabData?.cwd ?? projectStore.activeRoot)
+  pikePathStore.check(tabData?.shell, spawned)
 }
 
 // Resolve a `path:line` link from terminal output to a tab. Relative paths
@@ -686,7 +694,7 @@ watch(
     // 捨てられる（シェルが変わりうるので）が、#264 でタブは生き続けるため PTY は
     // 起こし直されない。spawn の 1 回だけに任せると、切り替えて戻ったときに
     // 起動ボタンが消えたままになる。ストア側がべき等なので、毎回呼んでよい。
-    detectAgents()
+    probeShell()
     // Double rAF ensures v-show transition is fully resolved before measuring
     nextTick(() => {
       afterTwoFrames(() => {
@@ -1067,8 +1075,8 @@ onMounted(async () => {
     logFrontend('warn', `[pty] spawn ${spawnLabel}: returned after ${ms}ms (pty=${ptyId})`)
   }
   tabStore.setPtyId(props.tabId, ptyId)
-  // 起動ボタンに何を出すか（#275）。待たない。
-  detectAgents()
+  // 起動ボタンに何を出すか（#275）と、`pike.exe` が見つかるか（#717）。待たない。
+  probeShell(!adoptId)
   // Admin window opening a WSL shell: elevation does not carry into WSL.
   if (elevated.value && spawnOpts?.shell?.kind === 'wsl' && !wslElevationNoticed) {
     wslElevationNoticed = true
