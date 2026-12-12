@@ -18,7 +18,10 @@ default-run = "pike"
 
 [lib]
 name = "app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Tauri の雛形にある `staticlib` / `cdylib` は入れない（#719）。モバイル（iOS / Android）向けで、
+# デスクトップの `pike` は rlib だけをリンクする。入れると、ビルドのたびに使わない成果物を作る
+# （staticlib は debug で 1 個 900 MB 前後）。
+crate-type = ["rlib"]
 
 # 文字列まわりの無駄を再発させないための追加 lint（#382）。`just clippy` は
 # `-D warnings` なので、ここに並べたものは CI が落とす。
@@ -57,7 +60,7 @@ e2e = ["dep:tauri-plugin-wdio-webdriver", "tauri/dynamic-acl"]
 # 検証バイナリ（`src/bin/`、下の `[[bin]]`）を作る。既定 OFF（#587）。**リリースのビルドで作らない
 # ため**: tauri のバンドラは crate の bin をすべてインストーラと `.app` に同梱するが、
 # `required-features` を満たさない bin は飛ばす。走らせるのは
-# `cargo run --features verify --bin verify_xxx`。`just clippy` / `just test` はこれを付けて回す
+# `cargo run --features verify --bin verify_xxx`。`just clippy` はこれを付けて回す
 verify = []
 
 [build-dependencies]
