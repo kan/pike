@@ -36,6 +36,7 @@ import { THEME_MODE_VIEW } from '../../lib/themeModes'
 import { loginExpiryLabel, type Meter, rateLevelClass, toMeter } from '../../lib/usageFormat'
 import { elevated, globalMode, isMainWindow } from '../../lib/window'
 import { localBranchName, useGitStore } from '../../stores/git'
+import { usePikePathStore } from '../../stores/pikePath'
 import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
 import { useStatusMessageStore } from '../../stores/statusMessage'
@@ -100,6 +101,7 @@ const editorInfo = useEditorInfo()
 const updater = useUpdater()
 const tabStore = useTabStore()
 const statusMessageStore = useStatusMessageStore()
+const pikePathStore = usePikePathStore()
 
 const statusIcon = computed(() => {
   switch (statusMessageStore.variant) {
@@ -496,6 +498,18 @@ onUnmounted(() => {
     >
       <Circle :size="10" :stroke-width="0" fill="currentColor" />
       {{ t('macro.recording') }}
+    </button>
+
+    <!-- ターミナルのシェルから pike.exe が見つからない（#717）。押すと原因と直し方を出す。 -->
+    <button
+      v-if="pikePathStore.missingLabels"
+      class="status-item clickable rate-warn"
+      data-testid="pike-path-missing"
+      :title="t('statusBar.pikePathHint', { shells: pikePathStore.missingLabels })"
+      @click="pikePathStore.explain()"
+    >
+      <AlertTriangle :size="14" :stroke-width="2" />
+      {{ t('statusBar.pikePath') }}
     </button>
 
     <Transition name="status-msg">

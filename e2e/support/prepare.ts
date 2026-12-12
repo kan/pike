@@ -85,6 +85,8 @@ export async function prepare(opts: PrepareOptions): Promise<void> {
   // あることを求める）、素のままだと「ターミナル右上のエージェントボタン」の画像から
   // ボタンが消えうる。2 つ返して「他のエージェント」のあるメニューにしておく。
   await mockInvoke('agent_detect', ['claude', 'codex'])
+  // 撮影用のビルドは PATH に無いことがあり、ステータスバーに「見つからない」の印が写る（#717）。
+  await mockInvoke('pike_path_check', 'found')
 
   await injectStabilizeCss()
   await settle()

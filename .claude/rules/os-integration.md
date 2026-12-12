@@ -5,6 +5,7 @@ paths:
   - "src-tauri/src/cli.rs"
   - "src-tauri/src/wait.rs"
   - "src-tauri/src/elevate.rs"
+  - "src-tauri/src/pike_path.rs"
   - "src-tauri/src/autostart.rs"
   - "src-tauri/src/tray/**"
   - "src-tauri/src/jumplist/**"
@@ -12,6 +13,7 @@ paths:
   - "src/App.vue"
   - "src/composables/useCliOpen.ts"
   - "src/composables/useBusyExit.ts"
+  - "src/stores/pikePath.ts"
 ---
 
 # グローバルモード・CLI・OS 統合 実装ルール
@@ -63,6 +65,10 @@ paths:
     あの関数の中のコメント）
 - 既存エディタタブがある場合はフォーカス＋リロード（`reloadRequested` タイムスタンプ）
 - **NSIS インストーラフック**（`src-tauri/nsis/hooks.nsi`、`tauri.conf.json` の `bundle.windows.nsis.installerHooks`）: POSTINSTALL でユーザー PATH に `$INSTDIR` を冪等追加（#146。REG_EXPAND_SZ 維持・updater の再インストールでも重複しない）と、**エクスプローラー「プログラムから開く」候補登録**（`SHCTX\Software\Classes\Applications\pike.exe` に `FriendlyAppName` + `shell\open\command`。SupportedTypes 非設定 = 全拡張子の「別のアプリを選択」一覧に出る。既定の関連付けは変更しない）。PREUNINSTALL で両方を削除。MSI インストーラにはこのフックは無い（NSIS 推奨の理由の 1 つ）
+- **ターミナルのシェルから `pike.exe` が見つからないときの知らせ（#717、Windows のみ）**: 調べ方は `src-tauri/src/pike_path.rs` の doc、契機と覚え方は `src/stores/pikePath.ts` の doc が正本
+  - **rc の読ませ方を `pty_spawn` の起動と揃える。** 片方だけ変えると、ターミナルで見つかるものを「見つからない」と言う。`shell_probe` に相乗りさせない理由も同じ。WSL を `-e` 付き（`ShellConfig::command`）で起こさないのもこのため
+  - **印を出すのは `missing` のときだけ。** 時間切れと起動の失敗は `unknown` で、知らせない
+  - **開いていないシェルを、調べるためだけに起こさない**（利用者の判断。契機は、そのシェルのターミナルを初めて開いたとき）
 
 ## ログイン時の起動（#419）
 - `src-tauri/src/autostart.rs`。HKCU の `Run` キーに exe を登録する（値の名前はインストール版が `Pike`、開発版が `Pike (dev)`）。登録すると Windows の「設定 > アプリ > スタートアップ」にも並ぶ

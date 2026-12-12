@@ -368,7 +368,7 @@ fn apply_pike_env(
 /// the explicit probes miss it. Returning the bare name lets the OS resolve
 /// the alias at spawn time (a genuinely-missing pwsh then surfaces as a normal
 /// spawn failure in the terminal).
-fn find_pwsh() -> String {
+pub(crate) fn find_pwsh() -> String {
     // 見つからなくても素の `pwsh.exe` に賭ける（Store 版の実行エイリアスは PATH 上の
     // ファイルとして見えないことがある）。
     find_pwsh_path().unwrap_or_else(|| "pwsh.exe".to_owned())
@@ -390,7 +390,7 @@ fn find_pwsh_path() -> Option<String> {
         .then(|| fallback.to_string_lossy().into_owned())
 }
 
-fn find_git_bash() -> Result<String, String> {
+pub(crate) fn find_git_bash() -> Result<String, String> {
     let candidates = [
         r"C:\Program Files\Git\bin\bash.exe",
         r"C:\Program Files (x86)\Git\bin\bash.exe",
@@ -442,6 +442,7 @@ pub async fn pty_spawn(
     // シェル未指定は「このホストの既定」に落とす。Windows では従来どおり WSL、
     // macOS / Linux ではログインシェル（wsl.exe が無いので WSL に落とすと即死する）。
     let shell = shell.or_else(|| (!cfg!(windows)).then(ShellConfig::host_default));
+    // ログインシェルにするかなど、読ませる rc が変わる変更をしたら `pike_path::command` も直す。
     let mut cmd = match &shell {
         Some(unix @ ShellConfig::Unix { .. }) => {
             let mut c = CommandBuilder::new(unix.unix_program());

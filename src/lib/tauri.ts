@@ -1040,6 +1040,19 @@ export async function agentDetect(shell: ShellType, root: string, bins: string[]
   return invoke<string[]>('agent_detect', { shell, root, bins })
 }
 
+// pike CLI (#717)
+
+/** シェルにコマンドがあるか（Rust の `types::CommandProbe`）。`unknown` は時間切れなど。 */
+export type CommandProbe = 'found' | 'missing' | 'unknown'
+
+/**
+ * そのシェルのターミナルから `pike.exe` が見つかるか。答えは Rust がプロセスに 1 つ覚え、
+ * `force` で調べ直す。
+ */
+export async function pikePathCheck(shell: ShellType, force: boolean): Promise<CommandProbe> {
+  return invoke<CommandProbe>('pike_path_check', { shell, force })
+}
+
 // Issues (#278)
 
 /** そのサービスの CLI（`gh`）が使えるか（#541）。答えは Rust が CLI とシェルの組で覚える。 */
@@ -1316,7 +1329,7 @@ export async function previewSetFiles(label: string, files: PreviewVirtualFile[]
  * `vue-preview` がそのシェルで使えるか（#397、`src-tauri/src/types.rs` の `CommandProbe`）。
  * `missing` はシェルが「コマンドが見つからない」と答えたときだけで、時間切れなどは `unknown`。
  */
-export type VuePreviewAvailability = 'found' | 'missing' | 'unknown'
+export type VuePreviewAvailability = CommandProbe
 
 export async function vuePreviewAvailable(
   shell: ShellType,

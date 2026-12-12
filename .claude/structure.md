@@ -61,6 +61,7 @@ pike/
 │       ├── jira/              # Jira の拡張機能の JS（#380。jirapp から写した正本。site_rules.rs が include_str! で埋め込む）
 │       ├── http.rs            # 外部ホストへの取得の共通部（クライアント使い回し・上限付き読み）
 │       ├── page_title.rs      # 貼り付けた URL のページタイトル取得（Markdown リンク、#241）
+│       ├── pike_path.rs       # ターミナルのシェルから pike.exe が見つかるかの検査（#717）
 │       ├── portable.rs        # ポータブル版の判定・データの置き場・identifier・パスの相対化（#451）
 │       ├── favicon.rs         # ブラウザのタブに出すサイトのアイコンの取得（#400）
 │       ├── remote_image.rs    # 承認済みホストの画像取得（Markdown プレビュー、#239）
@@ -242,6 +243,7 @@ pike/
 │   │   ├── browser.ts         # ブラウザのタブの閲覧履歴（#368。マシンごと。ブックマークは settings.ts）
 │   │   ├── sync.ts            # 設定の同期の調停役（#403。同期するのは main だけ、衝突は保留して選ばせる）
 │   │   ├── agents.ts          # 使えるエージェントの検出（シェル単位、#275）
+│   │   ├── pikePath.ts        # pike.exe が見つからないシェルの知らせ（#717）
 │   │   ├── agentUsage.ts      # エージェントごとの使用量ストア（表 1 行につき 1 本、#263）
 │   │   ├── liveSessions.ts    # 今動いている Claude Code のセッションのポーリングと、セッションへ飛ぶ段取り（#625）
 │   │   ├── shellProbe.ts      # 「シェルごとに 1 回だけ聞いて覚える」の共通部（#275）

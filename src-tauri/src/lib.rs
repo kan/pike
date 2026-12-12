@@ -72,6 +72,7 @@ mod jumplist {
 mod html_preview;
 mod http;
 mod page_title;
+mod pike_path;
 mod portable;
 mod project;
 mod pty;
@@ -2177,6 +2178,7 @@ pub fn run() {
             search::search_replace_apply,
             search::list_project_files,
             agents::agent_detect,
+            pike_path::pike_path_check,
             agent_usage::agent_usage,
             agent_hook::agent_hook_status,
             agent_hook::agent_hook_install,

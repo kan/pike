@@ -1473,7 +1473,26 @@ export default {
   'agentStatus.stateIdle': '待機中',
   'agentStatus.context': 'コンテキスト',
 
+  // ターミナルのシェルから pike.exe が見つからない（#717）
+  'pikePath.message':
+    '{shell} のターミナルから pike.exe が見つかりません。\n\nこのシェルでは、pike <ファイル> で開くことと、GIT_EDITOR に設定した pike.exe --wait が動きません。\n\n{advice}\n\n直したら、新しいターミナルを開くか「調べ直す」を押してください。',
+  'pikePath.adviceWsl':
+    '次の 2 つを確かめてください。\n・~/.bashrc などで PATH を上書きしていないか（export PATH=... に元の $PATH を含めます）\n・/etc/wsl.conf の [interop] で appendWindowsPath を false にしていないか（変えたら wsl --shutdown で再起動します）',
+  'pikePath.adviceGitBash':
+    '~/.bash_profile や ~/.bashrc で PATH を上書きしていないか確かめてください（export PATH=... に元の $PATH を含めます）。',
+  'pikePath.advicePowershell':
+    'プロファイル（$PROFILE）で $env:PATH を上書きしていないか確かめてください（元の $env:PATH を含めます）。',
+  'pikePath.mute': 'このシェルでは今後知らせない',
+  'pikePath.close': '閉じる',
+  'pikePath.recheck': '調べ直す',
+  'pikePath.checking': '{shell} で pike.exe を探しています…',
+  'pikePath.found': '{shell} から pike.exe が見つかりました',
+  'pikePath.stillMissing': '{shell} からは、まだ pike.exe が見つかりません',
+  'pikePath.unknown': '{shell} で調べられませんでした',
+
   // StatusBar
+  'statusBar.pikePath': 'pike が見つかりません',
+  'statusBar.pikePathHint': '次のシェルから pike.exe が見つかりません：{shells}（押すと原因と直し方を表示します）',
   'statusBar.admin': '管理者',
   'statusBar.transient': '未登録',
   'statusBar.transientRegisterHint':
