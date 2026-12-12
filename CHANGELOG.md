@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-13
+
 ### Features
 
 - **`pike.exe` が見つからないシェルを知らせるようにした**：見つからないシェルのターミナルでは、`pike` コマンドも `GIT_EDITOR` の `pike.exe --wait` も動きません。この状態をステータスバーの印で示し、押すと対象のシェルと直し方を表示します。調べるのは、Pike の起動後にそのシェルのターミナルを初めて開いたときです。見つからないあいだは、新しいターミナルを開くたびに調べ直します（Windows のみ） (#717)
@@ -2103,6 +2105,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.79.0]: https://github.com/kan/pike/releases/tag/v0.79.0
 [0.78.0]: https://github.com/kan/pike/releases/tag/v0.78.0
 [0.77.1]: https://github.com/kan/pike/releases/tag/v0.77.1
 [0.77.0]: https://github.com/kan/pike/releases/tag/v0.77.0
