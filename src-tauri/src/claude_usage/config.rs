@@ -234,8 +234,8 @@ fn expand_value(raw: &str, home: Option<&str>) -> Option<String> {
 /// そのシェルのホームを、**シェルから見た形と Pike から読める形の対**で返す。
 ///
 /// WSL は distro の中にホームがあり、Pike（Windows プロセス）が読むには UNC が要る、
-/// という食い違いを吸収する 1 箇所。`agent_hook` の候補列挙も同じ対を要るので共有する
-/// （別々に書くと、distro のホーム解決や UNC 化の規則を変えたとき片方だけが直る）。
+/// という食い違いを吸収する 1 箇所。候補の列挙（`candidate_dirs`）と `agent_live.rs` も
+/// 同じ対を使う（別々に書くと、distro のホーム解決や UNC 化の規則を変えたとき片方だけが直る）。
 pub(crate) fn shell_home(shell: &ShellConfig) -> Option<(String, PathBuf)> {
     match shell {
         ShellConfig::Wsl { distro } => {
@@ -250,6 +250,55 @@ pub(crate) fn shell_home(shell: &ShellConfig) -> Option<(String, PathBuf)> {
             Some((native, read))
         }
     }
+}
+
+/// ホームの直下で Claude Code の設定ディレクトリらしいものの名前か。
+///
+/// `CLAUDE_CONFIG_DIR` はどこでも指せるので、これは**候補を挙げるための当て推量**。
+/// 中身で確かめる（`settings.json` / `projects` / `.claude.json` のどれかがある）ので、
+/// 名前が似ているだけの空ディレクトリは挙げない。
+fn looks_like_config_dir(read_path: &Path, name: &str) -> bool {
+    name.starts_with(".claude")
+        && ["settings.json", "projects", ".claude.json"]
+            .iter()
+            // **`exists()` では足りない**（#320）。あれはリンクを辿るので、WSL の
+            // `settings.json` が dotfiles を指す symlink だと（UNC 越しには追従できず）
+            // 無いことになる。ここで見たいのは「その名前で何かあるか」だけ。
+            .any(|f| read_path.join(f).symlink_metadata().is_ok())
+}
+
+/// そのシェルから見える設定ディレクトリの候補（native パス, Pike から読めるパス）。
+///
+/// セッションの一覧（`agent_live.rs`）が、申告の無いアカウントを集めるのに使う。
+pub(crate) fn candidate_dirs(shell: &ShellConfig) -> Vec<(String, PathBuf)> {
+    let Some((home_native, home_read)) = shell_home(shell) else {
+        return Vec::new();
+    };
+    let sep = if shell.is_posix() { '/' } else { '\\' };
+    let mut dirs: Vec<(String, PathBuf)> = std::fs::read_dir(&home_read)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            let read = e.path();
+            // **`DirEntry::file_type` で絞らない**（#320）。あれはリンクを辿らないので、
+            // `~/.claude` ごと dotfiles への symlink にしている構成では「ディレクトリでは
+            // ない」ことになり、候補が 1 つも出なくなる。
+            // `metadata()` は辿る（名前と中身で絞ったあとなので、増える stat は `.claude*`
+            // の数だけ）。WSL の symlink は UNC 越しに辿れないままなので、効くのはホスト側。
+            (looks_like_config_dir(&read, &name) && read.metadata().is_ok_and(|m| m.is_dir())).then(
+                || {
+                    (
+                        format!("{}{sep}{name}", home_native.trim_end_matches(sep)),
+                        read,
+                    )
+                },
+            )
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    dirs
 }
 
 /// シェルから見た設定ディレクトリ（`native`）の、Pike から読めるパス。**実在するディレクトリの
@@ -291,7 +340,7 @@ fn resolve_uncached(shell: &ShellConfig, project_root: &str) -> ClaudeConfig {
     };
     // 申告（#299）が最優先。**これだけが「実際に走った claude が見ていた場所」**で、
     // 残りの 2 つは起動前の予測（起動ラッパーがシェル関数で被せる構成では、どちらも
-    // 空になる）。展開は通さない: hook が渡してくるのは既に解決済みの絶対パス。
+    // 空になる）。展開は通さない: mod が渡してくるのは既に解決済みの絶対パス。
     let declared = crate::agent_hook::declared_config_dir(shell, project_root);
     let from_declaration = declared.is_some();
     let native = declared.or_else(predict);
@@ -409,7 +458,7 @@ fn usable(entry: &Option<CacheEntry>, declared_at: Option<SystemTime>) -> Option
 /// 設定ディレクトリを解決する。`RESOLVE_TTL` のあいだキャッシュする。
 ///
 /// **期限内でも、申告（#299）が更新されていれば解き直す。** 時間だけで失効させると、
-/// hook が新しいアカウントを申告しても最大 5 分は古い結果を返すので、走行中の Pike へ
+/// mod が新しいアカウントを申告しても最大 5 分は古い結果を返すので、走行中の Pike へ
 /// 「捨てろ」と伝える IPC が要ることになる。入力そのものの更新時刻を見れば、その経路も、
 /// 経路を持てない非 Windows との非対称も要らない。代償はローカルの小さいファイルへの
 /// stat 1 回で、この関数が miss で払うもの（WSL の対話ログインシェル、UNC 越しの

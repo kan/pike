@@ -21,11 +21,8 @@ import { formatStatusDate, STATUS_DATE_FORMATS, type StatusTimeFormat } from '..
 import { powerStatusSupported } from '../../lib/statusPower'
 import { SYNC_CATEGORIES, type SyncCategory } from '../../lib/syncFormat'
 import {
-  type AgentHookStatus,
-  type AgentHookTarget,
+  agentHookDeclared,
   agentHookForget,
-  agentHookStatus,
-  agentHookUninstall,
   autostartGet,
   autostartSet,
   detectWslDistros,
@@ -91,7 +88,7 @@ import SettingTagList from '../settings/SettingTagList.vue'
 import SettingToggle from '../settings/SettingToggle.vue'
 import WatcherNotice from '../WatcherNotice.vue'
 
-// 他のタブと同じく `tab-id` を受ける（`TabPane` が全タブに渡している）。hook の一覧を
+// 他のタブと同じく `tab-id` を受ける（`TabPane` が全タブに渡している）。アカウントの申告を
 // 取り直す契機を「見えているとき」に絞るのに要る。
 const props = defineProps<{ tabId: string }>()
 
@@ -395,7 +392,7 @@ async function openLogDir() {
 
 /**
  * ポータブル版（#451）か。**ホストに登録を残す項目と、止めてある機能の項目を出さない**
- * （ログイン時の起動・hook の削除・デスクトップ通知・同期先・更新の確認）。`v-if` で
+ * （ログイン時の起動・デスクトップ通知・同期先・更新の確認）。`v-if` で
  * 消してよい「存在しない項目」の側（`settings-ui.md`）。起動中に変わらないので定数。
  * 同期先より下の項目は、ストアが同期先を「なし」と読むことで畳まれる（`stores/sync.ts`）。
  */
@@ -558,78 +555,43 @@ function moveAgentPrompt(index: number, dir: -1 | 1) {
   moveInList(settings.agentPrompts, index, dir)
 }
 
-// Claude Code のアカウントの申告（#299）と、以前の版が登録した hook の削除（#718）。
-// **プロジェクトのシェルと root で解決する**ので、プロジェクトを持たないウィンドウでは
-// 何も出さない。
-const hookStatus = ref<AgentHookStatus | null>(null)
-const hookBusy = ref(false)
-const hookError = ref<string | null>(null)
+// Claude Code のアカウントの申告（#299）。**プロジェクトのシェルと root で引く**ので、
+// プロジェクトを持たないウィンドウでは何も出さない。
+const declaredDir = ref<string | null>(null)
+const declaredError = ref<string | null>(null)
+let declaredSeq = 0
 
-/** 下の操作が共有する包み（走っているあいだボタンを止め、失敗を出す）。 */
-async function runHook(call: () => Promise<AgentHookStatus>) {
-  if (hookBusy.value) return
-  hookBusy.value = true
-  hookError.value = null
+/** 引くのと捨てるのが共有する包み。切り替えで追い越された答えは捨てる。 */
+async function updateDeclared(call: typeof agentHookDeclared) {
+  const seq = ++declaredSeq
+  declaredError.value = null
   try {
-    hookStatus.value = await call()
+    const dir = projectStore.activeRoot ? await call(projectStore.shellForIO, projectStore.activeRoot) : null
+    if (seq === declaredSeq) declaredDir.value = dir
   } catch (e) {
-    hookError.value = String(e)
-  } finally {
-    hookBusy.value = false
+    if (seq === declaredSeq) declaredError.value = String(e)
   }
-}
-
-function loadHookStatus() {
-  if (!projectStore.activeRoot) {
-    hookStatus.value = null
-    return
-  }
-  runHook(() => agentHookStatus(projectStore.shellForIO, projectStore.activeRoot, distros.value))
 }
 
 // **見えているあいだのプロジェクト切替で取り直す。** 設定タブは `projectId: null` の
-// シングルトンで（#264）切り替えても生き続けるので、開いたまま切り替えると一覧も
-// `active` も `declared` も前のプロジェクトのものになる。
-//
-// **可視性をキーに含めるのが要点**: 含めないと、一度開いたら以後セッション中ずっと、
-// 見てもいない設定タブのために切替のたびに WSL ホームの UNC 走査が走る（`activeRoot` は
-// worktree の切替でも動く）。
+// シングルトンで（#264）切り替えても生き続けるので、開いたまま切り替えると前の
+// プロジェクトの申告が残る。隠れているあいだは聞かない。
 watch(
-  () =>
-    [
-      tabStore.isTabVisible(props.tabId),
-      projectStore.activeRoot,
-      shellId(projectStore.shellForIO),
-      // distro の検出は非同期なので、届いたら WSL のぶんを足して取り直す。
-      distros.value.join(','),
-    ].join('|'),
+  () => [tabStore.isTabVisible(props.tabId), projectStore.activeRoot, shellId(projectStore.shellForIO)].join('|'),
   () => {
-    // ポータブル版は hook の項目を出さない（#451）ので、状態も聞かない。
-    if (!portable && tabStore.isTabVisible(props.tabId)) loadHookStatus()
+    // 答えが届くまで（失敗したときはそのまま）、前のプロジェクトの値を出さない。
+    declaredDir.value = null
+    if (tabStore.isTabVisible(props.tabId)) updateDeclared(agentHookDeclared)
   },
   { immediate: true },
 )
 
 /**
- * 以前の版が登録した hook を消す。**利用者の設定ファイルを書き換える**ので、対象の
- * ファイルと消えるコマンド行を見せてから確認する。
- */
-async function removeHook(target: AgentHookTarget) {
-  if (hookBusy.value) return
-  const ok = await confirmDialog(
-    t('settings.agentHookConfirmRemove', { path: target.settingsPath }),
-    target.commands.join('\n'),
-  )
-  if (!ok) return
-  runHook(() => agentHookUninstall(projectStore.shellForIO, projectStore.activeRoot, distros.value, [target]))
-}
-
-/**
  * 受け取った申告を捨てる。**逃げ道として要る**: 申告は `.envrc` とシェルの環境変数より
  * 優先されるので、mod を止めると、最後の申告がそのプロジェクトを古いアカウントへ縛り続ける。
  */
-function forgetHook() {
-  runHook(() => agentHookForget(projectStore.shellForIO, projectStore.activeRoot, distros.value))
+function forgetDeclared() {
+  updateDeclared(agentHookForget)
 }
 
 // --- 節の一覧と絞り込み（#314）-------------------------------------------
@@ -1197,47 +1159,20 @@ const PREVIEW_LINES = [
             <SettingToggle v-model="settings.agentMod" :options="ON_OFF" />
           </SettingItem>
 
-          <!--
-            Claude Code のアカウントの申告（#299）。以前の版が登録した hook（#718）は、
-            残っているときだけ一覧にして消せるようにする。
-          -->
-          <SettingItem v-if="!portable" label-key="settings.agentHook" hint-key="settings.agentHookHint" wide>
+          <!-- Claude Code のアカウントの申告（#299）。 -->
+          <SettingItem label-key="settings.agentHook" hint-key="settings.agentHookHint" wide>
             <p v-if="!projectStore.activeRoot" class="setting-hint">{{ t('settings.agentHookNoProject') }}</p>
-            <template v-else-if="hookStatus">
-              <template v-if="hookStatus.targets.length > 0">
-                <p class="setting-hint">{{ t('settings.agentHookRegistered') }}</p>
-                <div class="setting-list">
-                  <div
-                    v-for="target in hookStatus.targets"
-                    :key="`${target.installKey}:${target.configDir}`"
-                    class="setting-list-row"
-                  >
-                    <code class="setting-list-name hook-dir selectable">{{ target.configDir }}</code>
-                    <span v-if="target.active" class="hook-badge">{{ t('settings.agentHookActive') }}</span>
-                    <button class="icon-btn danger" :disabled="hookBusy" :title="t('settings.agentHookRemove')" @click="removeHook(target)">
-                      <Trash2 :size="14" :stroke-width="2" />
-                    </button>
-                  </div>
-                </div>
-              </template>
-              <p class="setting-hint hook-declared">
-                <span>
-                  {{ t('settings.agentHookDeclared') }}:
-                  <code v-if="hookStatus.declared" class="selectable">{{ hookStatus.declared }}</code>
-                  <template v-else>{{ t('settings.agentHookPending') }}</template>
-                </span>
-                <button
-                  v-if="hookStatus.declared"
-                  class="icon-btn"
-                  :disabled="hookBusy"
-                  :title="t('settings.agentHookForget')"
-                  @click="forgetHook"
-                >
-                  <Trash2 :size="14" :stroke-width="2" />
-                </button>
-              </p>
-            </template>
-            <p v-if="hookError" class="setting-hint hook-error">{{ hookError }}</p>
+            <p v-else class="setting-hint hook-declared">
+              <span>
+                {{ t('settings.agentHookDeclared') }}:
+                <code v-if="declaredDir" class="selectable">{{ declaredDir }}</code>
+                <template v-else>{{ t('settings.agentHookPending') }}</template>
+              </span>
+              <button v-if="declaredDir" class="icon-btn" :title="t('settings.agentHookForget')" @click="forgetDeclared">
+                <Trash2 :size="14" :stroke-width="2" />
+              </button>
+            </p>
+            <p v-if="declaredError" class="setting-hint hook-error">{{ declaredError }}</p>
           </SettingItem>
 
           <!-- 入力待ちの通知（#265）。Claude Code のぶんは、上の mod が動いているときに届く。 -->
@@ -2069,21 +2004,7 @@ const PREVIEW_LINES = [
   border-color: var(--accent);
 }
 
-/* 設定ディレクトリ（#299）。パスは長いので折り返す。 */
-.hook-dir {
-  word-break: break-all;
-  font-family: var(--font-mono, monospace);
-}
-
-.hook-badge {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: var(--accent);
-  color: var(--bg-primary);
-  font-size: 12px;
-}
-
+/* 受け取った設定ディレクトリ（#299）。 */
 .hook-declared {
   display: flex;
   align-items: center;

@@ -67,13 +67,12 @@ verify = []
 tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-# `preserve_order`: 読んだ JSON のキー順を保つ。利用者の `settings.json` から以前の
-# 版が足した hook を消す（#718）ときに、触っていないキーまで並び替えて返さないため。
+# `preserve_order`: 読んだ JSON のキー順を保つ。タスク検出（`tasks.rs`）が `package.json` /
+# `deno.json` の object を `iter()` で回すので、外すと npm scripts と deno tasks の並びが
+# 記載順からアルファベット順に変わる。
 #
-# **クレート全体に効く。** タスク検出（`tasks.rs`）が `package.json` / `deno.json` の
-# object を `iter()` で回すので、npm scripts と deno tasks の並びもアルファベット順から
-# 記載順へ変わる（意図した変更。`.claude/rules/editor.md`）。また `Map::remove` が
-# `swap_remove` になるので、順を保ちたい削除は `shift_remove` を使うこと。
+# **クレート全体に効く。** `Map::remove` が `swap_remove` になるので、順を保ちたい削除は
+# `shift_remove` を使うこと。
 serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"

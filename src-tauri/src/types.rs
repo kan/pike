@@ -292,14 +292,12 @@ pub fn app_identifier() -> &'static str {
 
 /// 走っている Pike を探すときに当たる identifier を、**自分のビルドから順に**返す（#333）。
 ///
-/// 使うのは hook からの通知（`wait::send_notice_to_first_instance`）だけ。**書いた側の
-/// ビルドではなく、そのターミナルを持っているビルドへ届けたい**ので、両方に当たる。
-/// hook のコマンド行は 1 本しか無く（申告と同じく開発版とインストール版で共有する）、
-/// どちらの exe が hook として走るかは登録した側で決まる一方、走っている Pike は
-/// もう一方でありうる。
+/// 使うのは mod からの知らせ（`wait::send_notice_to_first_instance`）だけ。**起こされた
+/// exe のビルドではなく、そのターミナルを持っているビルドへ届けたい**ので、両方に当たる
+/// （食い違う場合はあちらの doc）。
 ///
-/// **ポータブル版（#451）は自分だけ**。hook を `settings.json` に登録しないので、起こされる
-/// のは mod が絶対パスで渡した自分の exe で、相手も同じフォルダの Pike に決まっている。
+/// **ポータブル版（#451）は自分だけ**。起こされるのは mod に絶対パスで渡した自分の exe で、
+/// 相手も同じフォルダの Pike に決まっている。
 #[cfg(windows)]
 pub fn app_identifiers() -> Vec<&'static str> {
     match crate::portable::get() {

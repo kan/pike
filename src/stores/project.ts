@@ -1358,7 +1358,7 @@ export const useProjectStore = defineStore('project', () => {
    * フォーカスが当たらない」になる。
    *
    * **前に出すところは await しない。** main の mount の続き（listener の登録・`initCliOpen`）を
-   * 子ウィンドウの生成で止めない（`isElevated` / `offerAgentHookCleanup` と同じ扱い）。`focus` が
+   * 子ウィンドウの生成で止めない（`isElevated` と同じ扱い）。`focus` が
    * 無ければ待つものも無い。
    */
   async function restoreLastProject(focus?: string): Promise<void> {

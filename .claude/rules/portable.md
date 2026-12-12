@@ -73,7 +73,6 @@ identifier をフォルダごとにした理由、変わるものと止めるも
 | デスクトップ通知 | `toast::toast_notify` | スタートメニューのショートカットと HKCU の `pike:` スキームが要る。スキームはインストール版の登録を上書きする |
 | ジャンプリスト | `jumplist::refresh` | Windows がユーザープロファイルに覚える。トレイのメニューは残す |
 | ログイン時の起動 | `autostart::autostart_set` | `Run` キーに実行ファイルのパスが残る |
-| `settings.json` に残った hook の削除 | `agent_hook.rs` の `uninstall_from` | 登録したのはインストール版なので、ホストのファイルに触らない |
 | セルフアップデート | `lib.rs` の `run`（updater のプラグインを載せない）と、`useUpdater` の `supported` | インストーラを落として走らせる仕組みなので、適用するとインストール版が入る |
 | 設定の同期 | `stores/sync.ts` の `loadTarget`（同期先を「なし」と読む） | 同期先と baseline はマシンごとの値。エクスポートとインポートは残す。**Rust に止める場所は無い**（読み書きのコマンドをエクスポートとインポートも使う） |
 | OS の通知（トレイへ畳んだときの初回ヒント） | `lib/notify.ts` の `resolveNotifier` | 通知の送り主としてホストに記録が残る。代わりの知らせは無い（畳んだ時点でウィンドウが見えない） |

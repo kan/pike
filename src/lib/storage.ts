@@ -39,7 +39,7 @@ export function pushRecent(list: readonly string[], value: string, key: string, 
 }
 
 /**
- * 「このキーについては一度聞いた」の記録を読む（hook の削除 #718、inotify-tools #385）。
+ * 「このキーについては一度聞いた」の記録を読む（inotify-tools #385 など、`askOnce` を使う提案）。
  *
  * 中身は文字列の配列だが、**素の `loadJson` で済ませないこと**: 手で編集された、あるいは
  * 版の違う Pike が書いた値がそのまま `includes` に渡ると、型の嘘が UI の判断まで届く。

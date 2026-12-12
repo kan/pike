@@ -8,7 +8,7 @@ mod appmenu {
     pub fn refresh(_app: &tauri::AppHandle, _lang: &str, _actions: &[crate::types::MenuAction]) {}
     pub fn on_menu_event(_app: &tauri::AppHandle, _event: tauri::menu::MenuEvent) {}
 }
-/// エージェントの hook からの申告（#299）。`main.rs` が Tauri より前に呼ぶので pub。
+/// エージェントの mod からの申告（#299）。`main.rs` が Tauri より前に呼ぶので pub。
 pub mod agent_hook;
 mod agent_live;
 mod agent_mod;
@@ -557,7 +557,7 @@ fn wait_tab_path(f: &cli::CliFileTarget) -> String {
 
 /// Handle the second-instance callback (deferred from WM_COPYDATA context).
 fn handle_second_instance(app: &AppHandle, args: &[String], cwd: &str) {
-    // エージェントの hook からの通知（#265）は CLI のアクションではない。**ディスパッチ
+    // エージェントの mod からの通知（#265）は CLI のアクションではない。**ディスパッチ
     // へ流さないこと**: 引数なしの `pike` と同じ扱いになり、グローバルターミナル
     // ウィンドウが開く。
     if agent_hook::try_handle_notice(app, args) {
@@ -2185,8 +2185,7 @@ pub fn run() {
             agents::agent_detect,
             pike_path::pike_path_check,
             agent_usage::agent_usage,
-            agent_hook::agent_hook_status,
-            agent_hook::agent_hook_uninstall,
+            agent_hook::agent_hook_declared,
             agent_hook::agent_hook_forget,
             issues::issues_cli_available,
             issues::issues_list,

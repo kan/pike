@@ -811,7 +811,7 @@ fn write_bytes(shell: &ShellConfig, path: &str, bytes: &[u8]) -> Result<(), Stri
 ///
 /// **元のモードを引き継ぐ。** 新しい inode を被せるので、そのままだと 0600 の
 /// `settings.json` が umask 次第で 0644 に緩む（鍵を `env` に置く人がいる）うえ、
-/// リンク先が dotfiles なら登録のたびに mode の差分が出る。
+/// リンク先が dotfiles なら書くたびに mode の差分が出る。
 pub fn write_bytes_atomic(shell: &ShellConfig, path: &str, bytes: &[u8]) -> Result<(), String> {
     match shell {
         ShellConfig::Wsl { .. } => {

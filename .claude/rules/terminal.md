@@ -142,7 +142,7 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
 - **同梱の mod の報告（`agentRun`）があるあいだは、OSC 7501 を印にも知らせにも使わない**。判定は
   `types/tab.ts` の `programStatusOf` / `programAlertOf` / `isTabWaiting` の 1 か所で、タブの印と
   `useProgramStatus` の知らせが同じものを読む（**画面ごとに `agentRun` を見直さないこと**）。Claude Code が
-  自分でも OSC 7501 を書くようになったときに二重に知らせないため。`agentRun` が無い環境（`settings.json` に残った hook だけが動くとき）は出どころつきの
+  自分でも OSC 7501 を書くようになったときに二重に知らせないため。`agentRun` がまだ無い（またはもう無い）ときは出どころつきの
   時刻（`useAgentNotice` の `noteNotice` / `recentlyNotified`）で、**どちらが先に来ても**あとのほうを出さない
 - **知らせは入力待ちの知らせと同じ経路と設定**（`useAgentNotice` の `alertTerminal`、`agentNotify`）。
   done は `all` のときだけ。タブと状態ごとに `NOTIFY_MIN_INTERVAL_MS` に 1 回（仕様の「外への作用を間引く」）
@@ -156,7 +156,7 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
   `agentRun.phase` の `waiting` と同じく「今そうなっている」印で、プログラムが次の状態を報告するか、
   プロンプトの合図で落ちるまで続く。見れば下りるのはプロジェクトの緑のドット（`awaitingInput`）のほうだけ
 - **入力待ちの印（`awaitingInput`）は自分が立てたものだけ下ろす**（`useProgramStatus` の
-  `markedAwaiting`）。hook も同じ印を立てるので、blocked が明けたことを理由に hook の印を消さない
+  `markedAwaiting`）。mod の知らせも同じ印を立てるので、blocked が明けたことを理由にそちらの印を消さない
 - **`agentRun` に写さない**（`AgentRun` はエージェントの状態で、流し込み先の判定 `looksLikeAgent` や
   セッション一覧も読む。terraform の実行中をエージェントとして扱うことになる）
 - 見送ったもの: OSC 9;4 をルートのレコードへ写すこと（仕様の MAY）、子レコードのツリー表示、

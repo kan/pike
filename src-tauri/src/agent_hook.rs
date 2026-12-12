@@ -1,5 +1,5 @@
 //! エージェントから Pike へ伝える口（#299 のアカウントの申告と、#265 の入力待ちの通知）。
-//! 呼ぶのは同梱の mod（`agent_mod.rs`）と、以前の版が `settings.json` に登録した hook。
+//! 呼ぶのは同梱の mod（`agent_mod.rs`）だけ。
 //!
 //! `claude_usage::config` の解決（`.envrc` → シェルの環境変数 → 既定）は「これから
 //! 起動する `claude` がどの設定ディレクトリを見るか」を**起動前に予測する**もので、
@@ -45,12 +45,11 @@
 //! （`StateKind`）。**配送は通知と同じ**（`send_to_running_pike`）で、受けたウィンドウは
 //! タブへ写す（フロントの `composables/useAgentRun.ts`）。
 //!
-//! ## `settings.json` への登録はしない（#718）
+//! ## `settings.json` に残っている hook からは受けない（#738）
 //!
-//! 以前は利用者の `settings.json` に同じ契機の hook を登録していた。今は mod がどの契機も
-//! 運ぶので登録せず、残っている行を消す口だけを持つ（`agent_hook_uninstall`）。**行が
-//! 残っているあいだも動くように、受け口の形は変えない**: 申告はフラグ無し、通知は
-//! `--event=` だけで呼ばれる。
+//! v0.78 までは、利用者の `settings.json` に同じ契機の hook を登録していた（#718 でやめた）。
+//! **その行が残っている環境でも、`--via=mod` の無い呼び出しは何もせずに終わる**
+//! （`run_hook`）。mod と同じ契機で両方走るので、受けると知らせが二重になる。
 //!
 //! ## 守ること（`SessionStart` の hook の作法。残っている行のため）
 //!
@@ -60,7 +59,6 @@
 //!   する。Pike が走っていない・書き込みに失敗した、といったときも 0 で返す
 
 use crate::agent_usage::AgentId;
-use crate::claude_usage::config::ClaudeConfig;
 use crate::fs::{file_name_of, parent_dir_of};
 use crate::types::{ShellConfig, cwd_under_root, epoch_secs, pike_config_dir_for, same_install};
 use serde::{Deserialize, Serialize};
@@ -110,7 +108,8 @@ const EVENT_FLAG: &str = "--event=";
 /// `PIKE_PTY_ID` から読む）。
 const PTY_FLAG: &str = "--pty=";
 
-/// 同梱の mod（#437）が起こした呼び出しの印。`settings.json` に登録した行には付かない。
+/// 同梱の mod（#437）が起こした呼び出しの印。**これが無い呼び出しは捨てる**（`run_hook`）。
+/// 以前の版が `settings.json` に登録した行には付いていない。
 const VIA_MOD_FLAG: &str = "--via=mod";
 
 /// レートの報告（#437）。stdin の JSON を `agent-usage.json` へ書く。mod だけが使う。
@@ -137,14 +136,6 @@ const MAX_PATH_VALUE: usize = 1024;
 /// `StateKind::Ended` に添える、利用者が自分でセッションを抜けた印（`AgentState::left`）。
 const LEFT_FLAG: &str = "--left";
 
-/// 同梱の mod がそのセッションで動いている目印（mod が自分で立てる環境変数）。
-///
-/// **`settings.json` に残っている hook は、これが立っていれば何もしない。** mod と同じ契機で
-/// 両方走るので、黙らせないと通知が二重になる。立てるのが Pike（PTY の環境）ではなく
-/// mod 自身なのは、**mod が実際に動いたことの証拠**が要るため: 古い Claude Code では mod が
-/// 読み込まれず、そのとき残っている hook まで黙ると何も届かなくなる。
-pub const MOD_ENV: &str = "PIKE_AGENT_MOD";
-
 /// フラグの値に受け入れる長さ。値は `install_key` や `pty_spawn` が作ったものだが、
 /// argv は誰でも渡せるので、ファイルへ書く・別プロセスへ渡す前に丈だけ見る（一致
 /// しない値は無視されるので、これ以上の検証は要らない）。
@@ -153,7 +144,7 @@ const MAX_FLAG_VALUE: usize = 128;
 /// どの設定ディレクトリのセッションか。mod の報告（申告とレート）の stdin が共通に持つ。
 #[derive(Debug, Deserialize)]
 struct WherePayload {
-    /// 記録の場所。`settings.json` に残っている `SessionStart` の hook も同じ名前で渡す。
+    /// 記録の場所。
     transcript_path: Option<String>,
     /// `transcript_path` が分からないとき（古い版の Claude Code）に、mod が Claude Code と
     /// 同じ規則（`CLAUDE_CONFIG_DIR`、無ければホームの `.claude`）で組み立てた場所（#527）。
@@ -390,9 +381,8 @@ fn run_hook() {
     // **契機が付いていれば通知（#265）、無ければ申告（#299）。** stdin は分岐の前に
     // 読み切る: 読まずに終えると、書いている側（Claude Code）が EPIPE を受ける。
     let text = read_stdin();
-    let via_mod = std::env::args().any(|a| a == VIA_MOD_FLAG);
-    // mod が動いているセッションでは、settings の hook は mod に任せて黙る（`MOD_ENV`）。
-    if !via_mod && std::env::var_os(MOD_ENV).is_some() {
+    // `settings.json` に残っている hook の行からの呼び出しは受けない（モジュール doc）。
+    if !std::env::args().any(|a| a == VIA_MOD_FLAG) {
         return;
     }
     if std::env::args().any(|a| a == USAGE_FLAG) {
@@ -481,8 +471,7 @@ fn send_to_running_pike(flags: Vec<String>) {
     ];
     args.extend(flags);
     args.push(format!("{PTY_FLAG}{pty_id}"));
-    // 名乗りは受け取ったものをそのまま回す（登録行に無ければ付けない＝受け側が
-    // 古い行として Claude に落とす）。
+    // 名乗りは受け取ったものをそのまま回す（無いものは受け側が捨てる）。
     if let Some(agent) = flag_value(AGENT_FLAG) {
         args.push(format!("{AGENT_FLAG}{agent}"));
     }
@@ -693,7 +682,7 @@ fn parse_state(args: &[String]) -> Option<AgentState> {
     let state = find_flag(args, STATE_FLAG).and_then(|v| StateKind::from_flag(&v))?;
     Some(AgentState {
         pty_id: find_flag(args, PTY_FLAG)?,
-        // 状態を送るのは mod だけで、mod は必ず名乗る。無いものは受けない。
+        // mod は必ず名乗る。無いものと、表に無い id（`AgentId::Unknown` になる）は捨てる。
         agent: agent_from_flag(&find_flag(args, AGENT_FLAG)?)?,
         state,
         session_id: find_flag(args, SESSION_FLAG),
@@ -721,12 +710,8 @@ fn window_of(app: &tauri::AppHandle, pty_id: &str) -> Option<String> {
 fn parse_notice(args: &[String]) -> Option<AgentNotice> {
     Some(AgentNotice {
         pty_id: find_flag(args, PTY_FLAG)?,
-        // **表に無い id は捨てる**（`AgentId::Unknown` になる）。無いときだけ Claude に
-        // 落とすのは、この機能より前に登録された行が `--agent=` を持たないため。
-        agent: match find_flag(args, AGENT_FLAG) {
-            Some(v) => agent_from_flag(&v)?,
-            None => AGENT_CLAUDE,
-        },
+        // 扱いは `parse_state` と同じ。
+        agent: agent_from_flag(&find_flag(args, AGENT_FLAG)?)?,
         event: find_flag(args, EVENT_FLAG).and_then(|v| NoticeKind::from_flag(&v))?,
     })
 }
@@ -926,61 +911,12 @@ fn forget_declarations(shell: &ShellConfig, project_root: &str) {
     store
         .entries
         .retain(|e| !matches_project(e, &install, shell, project_root));
-    // 書けなければ申告が残るだけで、直後に返す状態（`declared`）に出る。
+    // 書けなければ申告が残るだけで、直後に返す値（`agent_hook_forget`）に出る。
     if store.entries.len() != before
         && let Err(e) = write_store(&path, &store)
     {
         log::warn!("[agent-hook] failed to forget declarations: {e}");
     }
-}
-
-// --- 登録済みの hook を消す（#718） ---
-//
-// v0.78 までの Pike は、利用者の `settings.json` に hook を登録していた。今は登録せず
-// （同梱の mod が同じものを運ぶ）、残っている行を消す口だけを持つ。
-
-/// 対象のファイル名。Claude Code 自身も書き戻すファイルなので、丸ごと置き換えず
-/// Pike の行だけを消す。
-const SETTINGS_FILE: &str = "settings.json";
-
-/// Pike が hook を登録していたイベント（`hooks` 直下のキー）。**OS で絞らない**: 通知の
-/// 2 つを登録したのは Windows だけだが、同じ設定ディレクトリを別の OS の Pike が触って
-/// いた可能性がある。
-const HOOK_EVENTS: [&str; 3] = ["SessionStart", "Notification", "Stop"];
-
-/// Pike の行が残っている設定ディレクトリ 1 つ。
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HookTarget {
-    /// そのシェルから見たパス（native）。表示と、削除の宛先の指定に使う。
-    pub config_dir: String,
-    /// その `settings.json`（**そのシェルから見た native パス**）。UNC ではないので、
-    /// 確認ダイアログに出た綴りをそのままターミナルで開ける。
-    pub settings_path: String,
-    /// 残っている Pike の行（`registered_commands`）。**消す前に利用者へ見せる**。
-    pub commands: Vec<String>,
-    /// 今の解決結果がこのディレクトリを指しているか（表示の目印）。
-    pub active: bool,
-    /// このディレクトリを使うインストール（`types::install_key`）。宛先ごとに違う。
-    pub install_key: String,
-}
-
-/// 設定画面に出す、残っている hook と申告の状態。
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HookStatus {
-    /// Pike の行が残っている設定ディレクトリ。**アカウントごと・シェルごとにある**。
-    pub targets: Vec<HookTarget>,
-    /// このプロジェクトについて最後に申告された設定ディレクトリ。
-    pub declared: Option<String>,
-}
-
-/// 消す相手（`HookTarget` のうち、宛先を決める 2 つ）。
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HookTargetRef {
-    config_dir: String,
-    install_key: String,
 }
 
 /// `C:\a\b` → `/mnt/c/a/b`。WSL の既定の自動マウントを前提にする。**当てにできない
@@ -999,384 +935,30 @@ fn windows_to_mnt(path: &str) -> Option<String> {
     ))
 }
 
-/// `hooks.<event>` の各コマンド行を舐める。
-fn hook_commands<'a>(
-    settings: &'a serde_json::Value,
-    event: &'static str,
-) -> impl Iterator<Item = &'a str> {
-    settings
-        .get("hooks")
-        .and_then(|h| h.get(event))
-        .and_then(|s| s.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|g| g.get("hooks")?.as_array())
-        .flatten()
-        .filter_map(|h| h.get("command")?.as_str())
-}
-
-/// Pike が足した行か。**`registered_commands` と `remove_from_event` が同じ述語を読む**ので、
-/// 利用者に見せる行と、実際に消える行が食い違わない。
-///
-/// **見るのはサブコマンドだけで、実行ファイルの綴りは見ない。** 開発ビルドが書いた
-/// 絶対パス、`pike.exe`、契機の違い（`--event=`）のどれでも当たる。**語として一致するもの
-/// だけ**にして、`my-agent-hook.sh` のような利用者の hook は残す。
-fn is_pike_command(command: &str) -> bool {
-    command.split_whitespace().any(|word| word == SUBCOMMAND)
-}
-
-/// 残っている Pike の行。
-fn registered_commands(settings: &serde_json::Value) -> Vec<String> {
-    HOOK_EVENTS
-        .into_iter()
-        .flat_map(|event| hook_commands(settings, event))
-        .filter(|command| is_pike_command(command))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Pike が足した hook を全部取り除く。消したら `true`。
-///
-/// **空になった入れ物は畳む。** 足す前の形へ戻すのが目的で、`"SessionStart": []` や
-/// `"hooks": {}` を残すと、Pike が触ったことが利用者のファイルに残り続ける。
-fn remove_hook(settings: &mut serde_json::Value) -> bool {
-    let mut removed = false;
-    for event in HOOK_EVENTS {
-        removed |= remove_from_event(settings, event);
-    }
-    // 元から空の `hooks` は利用者のものなので、自分が消したときだけ畳む。
-    if !removed {
-        return false;
-    }
-    if settings
-        .get("hooks")
-        .and_then(|h| h.as_object())
-        .is_some_and(|h| h.is_empty())
-    {
-        settings
-            .as_object_mut()
-            .expect("object")
-            .shift_remove("hooks");
-    }
-    true
-}
-
-/// `hooks.<event>` から **Pike の行**（`is_pike_command`）を消す。消したら `true`。
-fn remove_from_event(settings: &mut serde_json::Value, event: &str) -> bool {
-    let Some(hooks) = settings.get_mut("hooks").and_then(|h| h.as_object_mut()) else {
-        return false;
-    };
-    let Some(groups) = hooks.get_mut(event).and_then(|s| s.as_array_mut()) else {
-        return false;
-    };
-    let mut removed = false;
-    // 空になったグループを落とすのは**この呼び出しで空にしたときだけ**。元から
-    // 空のグループは利用者が置いたものかもしれないので、そのまま残す。
-    groups.retain_mut(|group| {
-        let Some(entries) = group.get_mut("hooks").and_then(|h| h.as_array_mut()) else {
-            return true;
-        };
-        let len = entries.len();
-        entries.retain(|h| {
-            !h.get("command")
-                .and_then(|c| c.as_str())
-                .is_some_and(is_pike_command)
-        });
-        let changed = entries.len() != len;
-        removed |= changed;
-        !(changed && entries.is_empty())
-    });
-    // **`remove` を使わないこと。** `preserve_order` 有効時のあれは `swap_remove` で、
-    // 末尾のキーを削除位置へ動かす＝この feature を入れた理由（利用者のファイルの
-    // キー順を保つ）を自分で壊す。
-    //
-    // 何も消していなければ `groups` は縮まないので、空なら元から空（触らない）。
-    if groups.is_empty() && removed {
-        hooks.shift_remove(event);
-    }
-    removed
-}
-
-/// そのシェルのパスの区切り。**`candidate_dirs` と `settings_path` は同じ規則で組む**
-/// 必要がある（`uninstall_from` は native パスの文字列一致で宛先を照合するので、片方だけ
-/// 変えると「候補にあるのに書けない」になる）。
-fn sep_of(shell: &ShellConfig) -> char {
-    if shell.is_posix() { '/' } else { '\\' }
-}
-
-/// 宛先の `settings.json`（**そのシェルから見た native パス**）。
-///
-/// **UNC で組み立てないこと。** `settings.json` は dotfiles への symlink であることが
-/// あり、`\\wsl.localhost` 越しの Windows API はそれを追従できない（#320）。読み書きは
-/// distro の中で行うので、パスも native で持つ。
-fn settings_path(config_dir: &str, shell: &ShellConfig) -> String {
-    let sep = sep_of(shell);
-    format!("{}{sep}{SETTINGS_FILE}", config_dir.trim_end_matches(sep))
-}
-
-/// 宛先の中身。**読めなければ `Err`**（`crate::fs::read_text` の契約）で、そのとき
-/// `uninstall_from` は書かずに止まる。空として扱うと、行を消すつもりの書き込みが
-/// **利用者の設定を丸ごと置き換える**（#320）。無ければ `{}`（消すものが無い）。
-fn read_settings(shell: &ShellConfig, path: &str) -> Result<serde_json::Value, String> {
-    match crate::fs::read_text(shell, path)? {
-        None => Ok(serde_json::json!({})),
-        Some(text) if text.trim().is_empty() => Ok(serde_json::json!({})),
-        Some(text) => serde_json::from_str(&text).map_err(|e| format!("{path}: {e}")),
-    }
-}
-
-/// ホームの直下で Claude Code の設定ディレクトリらしいものの名前か。
-///
-/// `CLAUDE_CONFIG_DIR` はどこでも指せるので、これは**候補を挙げるための当て推量**。
-/// 中身で確かめる（`settings.json` / `projects` / `.claude.json` のどれかがある）ので、
-/// 名前が似ているだけの空ディレクトリは挙げない。
-fn looks_like_config_dir(read_path: &Path, name: &str) -> bool {
-    name.starts_with(".claude")
-        && ["settings.json", "projects", ".claude.json"]
-            .iter()
-            // **`exists()` では足りない**（#320）。あれはリンクを辿るので、WSL の
-            // `settings.json` が dotfiles を指す symlink だと（UNC 越しには追従できず）
-            // 無いことになる。ここで見たいのは「その名前で何かあるか」だけ。
-            .any(|f| read_path.join(f).symlink_metadata().is_ok())
-}
-
-/// そのシェルから見える設定ディレクトリの候補（native パス, Pike から読めるパス）。
-///
-/// **1 つに絞らない。** hook はアカウント（設定ディレクトリ）ごとに登録していたので、
-/// 解決結果だけを見ると、ほかのアカウントの `settings.json` に残った行に気付けない。
-pub(crate) fn candidate_dirs(shell: &ShellConfig) -> Vec<(String, PathBuf)> {
-    // ホームの解決（distro の中か、ホスト自身か）と UNC 化は `claude_usage::config` の
-    // 持ち物。解決経路とここで別々に書くと、規則を変えたとき片方だけが直る。
-    let Some((home_native, home_read)) = crate::claude_usage::config::shell_home(shell) else {
-        return Vec::new();
-    };
-    let sep = sep_of(shell);
-    let mut dirs: Vec<(String, PathBuf)> = std::fs::read_dir(&home_read)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_owned();
-            let read = e.path();
-            // **`DirEntry::file_type` で絞らない**（#320）。あれはリンクを辿らないので、
-            // `~/.claude` ごと dotfiles への symlink にしている構成では「ディレクトリでは
-            // ない」ことになり、**候補が 1 つも出ず UI から行を消す手段が無くなる**。
-            // `metadata()` は辿る（名前と中身で絞ったあとなので、増える stat は `.claude*`
-            // の数だけ）。WSL の symlink は UNC 越しに辿れないままなので、効くのはホスト側。
-            (looks_like_config_dir(&read, &name) && read.metadata().is_ok_and(|m| m.is_dir())).then(
-                || {
-                    (
-                        format!("{}{sep}{name}", home_native.trim_end_matches(sep)),
-                        read,
-                    )
-                },
-            )
-        })
-        .collect();
-    dirs.sort_by(|a, b| a.0.cmp(&b.0));
-    dirs
-}
-
-/// 候補を挙げるシェルの一覧。
-///
-/// **プロジェクトのシェルに絞らない。** hook はアカウント（設定ディレクトリ）ごとに
-/// 登録していたので、Windows のプロジェクトを開いているときでも WSL の `~/.claude` に
-/// 残った行を消せるようにする。
-///
-/// `distros` はフロントが渡す（設定タブは既に検出している）。ここで `wsl.exe` を
-/// 起こさないのは、設定タブを開くたびに 1 本増やさないため。
-fn shells_for_targets(project_shell: &ShellConfig, distros: &[String]) -> Vec<ShellConfig> {
-    let mut shells = vec![ShellConfig::host_default()];
-    shells.extend(
-        distros
-            .iter()
-            .filter(|d| !d.is_empty())
-            .map(|d| ShellConfig::Wsl { distro: d.clone() }),
-    );
-    // プロジェクトのシェルが一覧に無い（distro の検出が間に合っていない等）なら足す。
-    if !shells
-        .iter()
-        .any(|s| crate::types::install_key(s) == crate::types::install_key(project_shell))
-    {
-        shells.push(project_shell.clone());
-    }
-    shells
-}
-
-/// `target_shell` で行が残りうる設定ディレクトリ（native パス, Pike から読めるパス）。
-/// **一覧（`status_for`）と削除の照合（`uninstall_from`）が同じものを読む**: 別々に数えると、
-/// 見せて承諾を得た宛先が、消すところで断られる。
-///
-/// `config` は**プロジェクトのシェル（`shell`）の**解決結果。ホームの外を指している
-/// （`CLAUDE_CONFIG_DIR` は任意の場所を指せる）ときのために、候補に無ければ足す。
-///
-/// **native パスが分かるときだけ足す**（#320）。`config_dir` が `None` の解決結果は
-/// 何も検出していない既定の `~/.claude` で、そこは候補の列挙が拾う（拾わないのは
-/// Claude Code を一度も起動していないディレクトリ）。読めるほうのパス（WSL なら
-/// UNC）を native の位置へ置くと、distro の中で読み書きする今は開けない綴りになる。
-/// `native_override` ではなく `config_dir` を見るのは、申告された既定の dir が
-/// 上書きにならない（#710）ため。
-fn target_dirs(
-    target_shell: &ShellConfig,
-    shell: &ShellConfig,
-    config: &ClaudeConfig,
-) -> Vec<(String, PathBuf)> {
-    let mut dirs = candidate_dirs(target_shell);
-    if crate::types::install_key(target_shell) == crate::types::install_key(shell)
-        && let (Some(native), Some(read)) =
-            (config.config_dir.as_deref(), config.read_path.as_deref())
-        && !dirs.iter().any(|(_, p)| p == read)
-    {
-        dirs.insert(0, (native.to_owned(), read.to_path_buf()));
-    }
-    dirs
-}
-
-fn status_for(shell: &ShellConfig, project_root: &str, distros: &[String]) -> HookStatus {
-    let config = crate::claude_usage::config::resolve(shell, project_root);
-    let mut targets: Vec<HookTarget> = Vec::new();
-    for target_shell in shells_for_targets(shell, distros) {
-        let dirs = target_dirs(&target_shell, shell, &config);
-        let install_key = crate::types::install_key(&target_shell);
-        let paths: Vec<String> = dirs
-            .iter()
-            .map(|(native, _)| settings_path(native, &target_shell))
-            .collect();
-        // **候補ぶんをまとめて読む**（WSL なら `wsl.exe` は 1 回）。ここは表示のための
-        // 判定なので、読めなかったものは「行が無い」で構わない（**書き込む前の読みは
-        // `uninstall_from` の厳密な版が受け持つ**）。渡すのは絶対パスなので、`root` と
-        // 区切りは使われない。
-        let texts = crate::fs::batch_read_files(&target_shell, "", "", &paths);
-        for ((native, read), (path, text)) in dirs.into_iter().zip(paths.into_iter().zip(texts)) {
-            let commands = text
-                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                .map(|settings| registered_commands(&settings))
-                .unwrap_or_default();
-            if commands.is_empty() {
-                continue;
-            }
-            targets.push(HookTarget {
-                commands,
-                settings_path: path,
-                active: config.read_path.as_deref() == Some(read.as_path()),
-                config_dir: native,
-                install_key: install_key.clone(),
-            });
-        }
-    }
-    HookStatus {
-        targets,
-        declared: declared_config_dir(shell, project_root),
-    }
-}
-
-/// 3 つのコマンドはどれも**ブロッキング**（`resolve` は WSL では対話ログインシェルを
-/// 起こし、候補の列挙は UNC 越しの `read_dir`、書き込みはファイル I/O）なので、
-/// `spawn_blocking` に逃がす（`rust.md`）。
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
-}
-
+/// そのプロジェクトについて最後に申告された設定ディレクトリ（設定画面の「受け取った値」）。
 #[tauri::command]
-pub async fn agent_hook_status(
+pub async fn agent_hook_declared(
     shell: ShellConfig,
     project_root: String,
-    distros: Vec<String>,
-) -> Result<HookStatus, String> {
-    blocking(move || Ok(status_for(&shell, &project_root, &distros))).await
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || declared_config_dir(&shell, &project_root))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// そのプロジェクトについて受け取った申告を捨て、解決を推測（`.envrc` → シェルの
-/// 環境変数 → 既定）へ戻す。
+/// 環境変数 → 既定）へ戻す。返すのは捨てたあとに残っている値（普通は `None`）。
 #[tauri::command]
 pub async fn agent_hook_forget(
     shell: ShellConfig,
     project_root: String,
-    distros: Vec<String>,
-) -> Result<HookStatus, String> {
-    blocking(move || {
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         forget_declarations(&shell, &project_root);
-        Ok(status_for(&shell, &project_root, &distros))
+        declared_config_dir(&shell, &project_root)
     })
     .await
-}
-
-/// `install_key` からシェルを戻す。**Windows の 4 つ（cmd / PowerShell / pwsh /
-/// Git Bash）は区別しない**: どれも同じホームを見るので、`settings.json` の場所は変わらない。
-///
-/// 外から来た文字列なので、distro の検証は `types::shell_from_id` に通す（受けない
-/// 値はホストの既定へ落ちるが、その先の宛先の照合で弾かれる）。
-fn shell_from_install_key(key: &str) -> ShellConfig {
-    crate::types::shell_from_id(key).unwrap_or_else(ShellConfig::host_default)
-}
-
-/// 宛先の `settings.json` から Pike の行を消す。
-///
-/// **宛先は候補の中からしか受けない。** 引数の文字列をそのままパスとして開くと、
-/// IPC を投げられる誰でも任意の JSON ファイルを書き換えられる。`dirs` は `target_dirs`。
-fn uninstall_from(
-    target_shell: &ShellConfig,
-    dirs: &[(String, PathBuf)],
-    config_dir: &str,
-) -> Result<(), String> {
-    // ポータブル版（#451）は利用者の `settings.json` に触らない。行を書いたのは
-    // インストール版なので、消すのもそちらに任せる。
-    crate::portable::ensure_installed()?;
-    if !dirs.iter().any(|(native, _)| native == config_dir) {
-        return Err(format!("unknown config dir: {config_dir}"));
-    }
-    let path = settings_path(config_dir, target_shell);
-    let mut settings = read_settings(target_shell, &path)?;
-    if remove_hook(&mut settings) {
-        let mut bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        // Claude Code が同じファイルを書き戻すので、途中まで書かれた状態を見せない。
-        // **symlink は置き換えない**（#320）ので、dotfiles から配っていても壊れない。
-        crate::fs::write_bytes_atomic(target_shell, &path, &bytes)
-            .map_err(|e| format!("{path}: {e}"))?;
-    }
-    Ok(())
-}
-
-/// 指定した設定ディレクトリの `settings.json` から、Pike が足した行を消す。**利用者が置いた
-/// 別の hook は残る**（`is_pike_command`）。
-///
-/// 宛先の `install_key` はプロジェクトのシェルとは限らない: Windows のプロジェクトを
-/// 開いたまま WSL のアカウントの行を消せる。
-///
-/// **1 つでも消せれば成功にする。** 残ったものは、返す状態の `targets` で分かる。何も
-/// 消せなかったときだけ、最初の理由を返す。
-///
-/// **受け取った申告は捨てない。** 申告を送るのは mod で、行を消したあとも届き続ける。
-/// 捨てると、次のセッションが始まるまでアカウントの表示が推測に戻る。
-#[tauri::command]
-pub async fn agent_hook_uninstall(
-    shell: ShellConfig,
-    project_root: String,
-    distros: Vec<String>,
-    targets: Vec<HookTargetRef>,
-) -> Result<HookStatus, String> {
-    blocking(move || {
-        // 下の `status_for` も同じ解決を読む（答えはキャッシュされる）。
-        let config = crate::claude_usage::config::resolve(&shell, &project_root);
-        let (done, failed): (Vec<_>, Vec<_>) = targets
-            .iter()
-            .map(|t| {
-                let target_shell = shell_from_install_key(&t.install_key);
-                let dirs = target_dirs(&target_shell, &shell, &config);
-                uninstall_from(&target_shell, &dirs, &t.config_dir)
-            })
-            .partition(Result::is_ok);
-        match failed.into_iter().next() {
-            Some(Err(e)) if done.is_empty() => Err(e),
-            _ => Ok(status_for(&shell, &project_root, &distros)),
-        }
-    })
-    .await
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1459,19 +1041,6 @@ mod tests {
         assert_eq!(dir(r#"{"config_dir":""}"#), None);
         assert_eq!(dir(r#"{"config_dir":"/home/kan/a\nb"}"#), None);
         assert_eq!(dir("{}"), None);
-    }
-
-    /// 以前の版が書いた `hooks`。`command` は実行ファイルとサブコマンドまで。
-    fn registered(command: &str) -> serde_json::Value {
-        let hook = |flags: &str| serde_json::json!([{ "type": "command", "command": format!("{command}{flags}"), "timeout": 10 }]);
-        serde_json::json!({
-            "SessionStart": [{ "hooks": hook("") }],
-            "Notification": [
-                { "matcher": "permission_prompt|agent_needs_input|elicitation_dialog", "hooks": hook(" --event=waiting") },
-                { "matcher": "idle_prompt", "hooks": hook(" --event=idle") },
-            ],
-            "Stop": [{ "hooks": hook(" --event=done") }],
-        })
     }
 
     /// 状態の報告（#437）。名乗りと pty id が要り、添え物は読めなければ落とすだけ。
@@ -1573,112 +1142,18 @@ mod tests {
         assert_eq!(notice.agent, AgentId::Claude);
 
         assert_eq!(
-            parse_notice(&args(&["--event=done", "--pty=abc"]))
+            parse_notice(&args(&["--event=done", "--pty=abc", "--agent=claude"]))
                 .unwrap()
                 .event,
             NoticeKind::Done
         );
-        // 名乗りが無いのは、この機能より前に登録された行（Claude のものしかない）。
-        assert_eq!(
-            parse_notice(&args(&["--event=done", "--pty=abc"]))
-                .unwrap()
-                .agent,
-            AgentId::Claude
-        );
-        // 知らない契機・欠けた pty id・申告の行（契機なし）・表に無いエージェントは
+        // 知らない契機・欠けた pty id・契機なし・欠けた名乗り・表に無いエージェントは
         // 届け先にならない。
-        assert!(parse_notice(&args(&["--event=nope", "--pty=abc"])).is_none());
-        assert!(parse_notice(&args(&["--event=waiting"])).is_none());
-        assert!(parse_notice(&args(&["--install-key=windows"])).is_none());
+        assert!(parse_notice(&args(&["--event=nope", "--pty=abc", "--agent=claude"])).is_none());
+        assert!(parse_notice(&args(&["--event=waiting", "--agent=claude"])).is_none());
+        assert!(parse_notice(&args(&["--pty=abc", "--agent=claude"])).is_none());
+        assert!(parse_notice(&args(&["--event=waiting", "--pty=abc"])).is_none());
         assert!(parse_notice(&args(&["--event=waiting", "--pty=abc", "--agent=nope"])).is_none());
-    }
-
-    /// 登録されている行を全部見せ、全部消して、足す前の形に戻す（`"SessionStart": []` の
-    /// ような抜け殻を残さない）。**実行ファイルの綴りは問わない**（開発ビルドは絶対パスを
-    /// 書いていた）。
-    #[test]
-    fn removes_every_registered_hook_and_restores_the_file() {
-        for command in [
-            "pike.exe agent-hook --install-key=windows --agent=claude",
-            "C:/Users/kan/pike/target/debug/pike.exe agent-hook --install-key=windows",
-            "\"C:/my apps/pike.exe\" agent-hook",
-            "'/Applications/Pike.app/Contents/MacOS/pike' agent-hook",
-        ] {
-            let mut settings = serde_json::json!({ "theme": "dark", "hooks": registered(command) });
-            let commands = registered_commands(&settings);
-            assert_eq!(commands.len(), 4);
-            assert_eq!(commands[0], command);
-            assert_eq!(commands[3], format!("{command} --event=done"));
-
-            assert!(remove_hook(&mut settings));
-            assert_eq!(settings, serde_json::json!({ "theme": "dark" }));
-            assert!(registered_commands(&settings).is_empty());
-            // 入っていない行を消しても、ファイルには触らない。
-            assert!(!remove_hook(&mut settings));
-        }
-    }
-
-    /// 元から空だった入れ物は、こちらが空にしたものではないので残す。
-    #[test]
-    fn removal_keeps_what_was_already_empty() {
-        let mut settings = serde_json::json!({ "hooks": {} });
-        assert!(!remove_hook(&mut settings));
-        assert_eq!(settings, serde_json::json!({ "hooks": {} }));
-
-        let mut settings = serde_json::json!({ "hooks": registered("pike.exe agent-hook") });
-        settings["hooks"]["SessionStart"]
-            .as_array_mut()
-            .unwrap()
-            .insert(0, serde_json::json!({ "matcher": "startup", "hooks": [] }));
-        assert!(remove_hook(&mut settings));
-        assert_eq!(
-            settings,
-            serde_json::json!({ "hooks": { "SessionStart": [{ "matcher": "startup", "hooks": [] }] } })
-        );
-    }
-
-    /// `preserve_order` を入れた目的（触っていないキーの順を保つ）を、削除の側でも守る。
-    /// 素の `Map::remove` はこの feature の下では `swap_remove` なので、末尾のキーが
-    /// 削除位置へ動いてしまう。
-    #[test]
-    fn removal_keeps_the_key_order() {
-        let mut settings: serde_json::Value =
-            serde_json::from_str(r#"{"theme":"dark","hooks":{},"model":"opus","env":{}}"#).unwrap();
-        settings["hooks"] = registered("pike.exe agent-hook");
-        assert!(remove_hook(&mut settings));
-        assert_eq!(
-            serde_json::to_string(&settings).unwrap(),
-            r#"{"theme":"dark","model":"opus","env":{}}"#
-        );
-    }
-
-    /// 利用者の hook は、隣のグループでも同じグループの中でも、名前が似ていても消さない。
-    #[test]
-    fn removal_keeps_other_hooks() {
-        let hook = |command: &str| serde_json::json!({ "type": "command", "command": command });
-        let mut settings = serde_json::json!({
-            "hooks": {
-                "SessionStart": [
-                    { "hooks": [hook("echo hi")] },
-                    { "hooks": [hook("pike.exe agent-hook"), hook("~/bin/my-agent-hook.sh")] },
-                ],
-                "PreToolUse": [{ "matcher": "Bash", "hooks": [] }],
-            }
-        });
-        assert_eq!(registered_commands(&settings), ["pike.exe agent-hook"]);
-        assert!(remove_hook(&mut settings));
-        assert_eq!(
-            settings,
-            serde_json::json!({
-                "hooks": {
-                    "SessionStart": [
-                        { "hooks": [hook("echo hi")] },
-                        { "hooks": [hook("~/bin/my-agent-hook.sh")] },
-                    ],
-                    "PreToolUse": [{ "matcher": "Bash", "hooks": [] }],
-                }
-            })
-        );
     }
 
     #[test]
@@ -1693,25 +1168,6 @@ mod tests {
             None
         );
         assert_eq!(windows_to_mnt("/usr/local/bin/pike"), None);
-    }
-
-    #[test]
-    fn puts_settings_json_under_the_config_dir_in_the_shells_own_spelling() {
-        let wsl = ShellConfig::Wsl {
-            distro: "Ubuntu".to_owned(),
-        };
-        assert_eq!(
-            settings_path("/home/kan/.claude-ai", &wsl),
-            "/home/kan/.claude-ai/settings.json"
-        );
-        assert_eq!(
-            settings_path("/home/kan/.claude/", &wsl),
-            "/home/kan/.claude/settings.json"
-        );
-        assert_eq!(
-            settings_path(r"C:\Users\kanfu\.claude", &ShellConfig::Powershell),
-            r"C:\Users\kanfu\.claude\settings.json"
-        );
     }
 
     #[test]
