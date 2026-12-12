@@ -55,8 +55,11 @@ updates:
     ignore:
       # windows-core は wry が使う webview2-com と同じ版に揃える必要がある
       # （Cargo.toml の webview2-com の行のコメント）。単独で上げると COM 型が別物になる。
-      # webview2-com が 0.100 系へ上がったら外し、webview2-com と一緒に上げる
+      # windows も同じ版の windows-core を連れてくるので一緒に止める（#722）。
+      # webview2-com が 0.100 系へ上がったら 2 件とも外し、webview2-com と一緒に上げる
       - dependency-name: "windows-core"
+        versions: [">= 0.100"]
+      - dependency-name: "windows"
         versions: [">= 0.100"]
 
   - package-ecosystem: "github-actions"

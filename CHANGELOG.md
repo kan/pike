@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **`pike.exe` が見つからないシェルを知らせるようにした**：見つからないシェルのターミナルでは、`pike` コマンドも `GIT_EDITOR` の `pike.exe --wait` も動きません。この状態をステータスバーの印で示し、押すと対象のシェルと直し方を表示します。調べるのは、Pike の起動後にそのシェルのターミナルを初めて開いたときです。見つからないあいだは、新しいターミナルを開くたびに調べ直します（Windows のみ） (#717)
 
+### Changes
+
+- 依存ライブラリを更新した（dompurify、marked、rustls、vue ほか）
+
 ## [0.78.0] - 2026-12-10
 
 ### Features

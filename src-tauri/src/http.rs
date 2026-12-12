@@ -67,6 +67,10 @@ pub struct Fetched {
 /// reqwest は tauri-plugin-updater 経由で入っている。あちらは TLS バックエンドを選ぶが、
 /// crypto provider を入れるのは自分でクライアントを組むときだけなので、更新確認より先に
 /// ここへ来ると provider 未設定で落ちる。
+///
+/// ring の provider は rustls 0.23.48 で非推奨になった（ポスト量子の鍵交換が無いため）。
+/// updater も ring を使うので揃えておく。aws-lc-rs へ移るのは、updater が移ってから。
+#[expect(deprecated, reason = "updater と同じ ring に揃える")]
 fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();

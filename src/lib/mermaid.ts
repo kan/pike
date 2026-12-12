@@ -47,5 +47,8 @@ export async function renderMermaid(source: string, id: string, font: string): P
   const { renderAsync } = await import('pele/lazy')
   const { svg } = await renderAsync(source, peleOptions(id, font))
   // `role` は SVG のプロファイルに入っていない（読み上げに図として伝える `graphics-document` が落ちる）
-  return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true }, ADD_ATTR: ['role'], RETURN_DOM_FRAGMENT: true })
+  const clean = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true }, ADD_ATTR: ['role'], RETURN_DOM_FRAGMENT: true })
+  // 中身を作れなかったときは null が返る（3.5.1 から型にも出る）。そのまま `append` すると「null」の文字が出る
+  if (!clean) throw new Error('DOMPurify returned no content')
+  return clean
 }
