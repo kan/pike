@@ -35,6 +35,24 @@ export async function openFileTarget(file: CliFileTarget) {
 }
 
 /**
+ * Open a terminal on the user's configured default shell (`globalShell`),
+ * dropping a cwd that shell cannot take. The same rule for an explicitly pinned
+ * shell lives in `cli::terminal_cwd_for` (Rust doesn't know globalShell, so both
+ * sides carry a copy) — **keep the two predicates the same shape**.
+ *
+ * POSIX シェル（WSL / ローカル Unix）が受け取れるのは `/` 始まりの cwd だけ。
+ * Windows の cwd を渡すと WSL は /mnt/c/... へ落ち、macOS は存在しないパスを
+ * 開こうとする。渡せないときは捨てて、ターミナルにホームで開かせる
+ * （`pty_spawn` が WSL には `--cd ~`、Unix には `$HOME` を渡す）。
+ * 逆に Windows 系のシェルは `/` 始まりを受け取れない。
+ */
+function openDefaultTerminal(cwd: string | undefined) {
+  const shell = useSettingsStore().globalShell
+  const usable = cwd !== undefined && cwd.startsWith('/') === isPosixShell(shell)
+  useTabStore().addTerminalTab({ cwd: usable ? cwd : undefined, shell })
+}
+
+/**
  * Handle a CLI action in the current window.
  * Routing (which window to target) is handled on the Rust side;
  * the frontend simply opens the requested tabs.
@@ -50,7 +68,13 @@ async function handleActionLocal(action: CliAction) {
       await openFileTarget(file)
     }
   } else if (action.action === 'openDirectory') {
-    tabStore.addTerminalTab({ cwd: action.path })
+    // 届くのは、Rust がこのディレクトリのプロジェクトを用意できなかったときだけ（#734）。
+    // **シェルを省かない**: 省くと Windows では既定の distro の WSL が起きる。
+    if (action.distro) {
+      tabStore.addTerminalTab({ cwd: action.path, shell: { kind: 'wsl', distro: action.distro } })
+    } else {
+      openDefaultTerminal(action.path)
+    }
   } else if (action.action === 'adoptProject') {
     // `pike <dir>` を Pike のターミナルから叩いた（#352）。**このウィンドウで開く。**
     // 一時プロジェクトの解決も、一覧が古いときの読み直しも、登録の提案（#230）も
@@ -86,20 +110,8 @@ async function handleActionLocal(action: CliAction) {
       // cwd-derived shell (invoked inside WSL): keep the invocation cwd
       tabStore.addTerminalTab({ cwd: action.cwd ?? undefined, shell: action.shell })
     } else {
-      // No cwd-derived shell → the user's configured default for global
-      // windows. The same rule for an explicitly pinned shell lives in
-      // `cli::terminal_cwd_for` (Rust doesn't know globalShell, so both sides
-      // carry a copy) — **keep the two predicates the same shape**.
-      //
-      // POSIX シェル（WSL / ローカル Unix）が受け取れるのは `/` 始まりの cwd だけ。
-      // Windows の cwd を渡すと WSL は /mnt/c/... へ落ち、macOS は存在しないパスを
-      // 開こうとする。渡せないときは捨てて、ターミナルにホームで開かせる
-      // （`pty_spawn` が WSL には `--cd ~`、Unix には `$HOME` を渡す）。
-      // 逆に Windows 系のシェルは `/` 始まりを受け取れない。
-      const shell = useSettingsStore().globalShell
-      const cwd = action.cwd ?? undefined
-      const usable = cwd !== undefined && cwd.startsWith('/') === isPosixShell(shell)
-      tabStore.addTerminalTab({ cwd: usable ? cwd : undefined, shell })
+      // No cwd-derived shell → the user's configured default for global windows
+      openDefaultTerminal(action.cwd ?? undefined)
     }
   }
 }

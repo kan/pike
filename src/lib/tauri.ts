@@ -1641,7 +1641,7 @@ export interface CliOpenDirectory {
   path: string
   /** WSL distro hint captured by the CLI parser when the path was originally
    *  a WSL UNC path (\\wsl.localhost\<distro>\...). Used by ad-hoc project
-   *  creation in Rust; not used by the frontend. */
+   *  creation in Rust, and by the fallback terminal when that failed (#734). */
   distro?: string | null
 }
 
