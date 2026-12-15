@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Changes
 
 - **以前の版が `settings.json` に登録した hook からの知らせを受け取らないようにした**：残っている hook は何もせずに終わります。設定タブから hook を削除する機能と、削除するかを尋ねる確認もなくしました。残っている場合の消し方はマニュアルの「以前の版が登録した hook」にあります (#738)
+- 依存ライブラリを更新した（memchr、vue-tsc ほか）
 
 ## [0.79.0] - 2026-12-13
 
