@@ -1024,6 +1024,8 @@ export default {
   'project.peekEmpty': 'まだ出力がありません',
   'project.forget': '保持をやめる',
   'project.filterHeld': '保持中のプロジェクトを絞り込む',
+  'project.showAwaitingHeld': '入力待ちのエージェントがあるプロジェクトだけを表示する',
+  'project.showAllHeld': '保持中のプロジェクトをすべて表示する',
   'project.pinHeld': 'ピン留めする（先頭に置き、まとめて外す対象から除く）',
   'project.unpinHeld': 'ピン留めを外す',
   'project.releaseIdle': '動いていないプロジェクトをまとめて外す',

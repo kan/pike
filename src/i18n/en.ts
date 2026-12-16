@@ -1026,6 +1026,8 @@ export default {
   'project.peekEmpty': 'No output yet',
   'project.forget': 'Stop keeping this project',
   'project.filterHeld': 'Filter kept projects',
+  'project.showAwaitingHeld': 'Show only projects with an agent waiting for input',
+  'project.showAllHeld': 'Show all kept projects',
   'project.pinHeld': 'Pin (keep at the top and out of bulk release)',
   'project.unpinHeld': 'Unpin',
   'project.releaseIdle': 'Release idle projects',
