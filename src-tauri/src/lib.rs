@@ -890,9 +890,10 @@ fn project_for_window(
         .ok()
         .and_then(|m| m.get(window.label()).cloned())
         .filter(|w| !w.shown.is_empty())
+        // 保持は見せているものを含めた並びのまま返す（#741。並びを保つため）。
         .map(|w| project::WindowSession {
             shown: w.shown.clone(),
-            held: w.parked(),
+            held: w.held.clone(),
         })
 }
 

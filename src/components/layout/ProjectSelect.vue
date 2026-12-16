@@ -12,11 +12,13 @@
  */
 import { ArrowRightFromLine, ChevronDown, FolderOpen, Terminal, X } from 'lucide-vue-next'
 import { computed, onUnmounted, ref, useTemplateRef } from 'vue'
+import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { openMoveProjectMenu } from '../../composables/useMoveProjectMenu'
 import { useProjectAccent } from '../../composables/useProjectAccent'
 import type { TerminalPeekHandle } from '../../composables/useTerminalPeek'
 import { useI18n } from '../../i18n'
 import { useOverlay } from '../../lib/overlay'
+import { sideOf } from '../../lib/reorder'
 import { actionChord } from '../../lib/shortcuts'
 import { useProjectStore } from '../../stores/project'
 import { useTabStore } from '../../stores/tabs'
@@ -97,6 +99,32 @@ function release(id: string) {
   void projectStore.releaseProject(id)
 }
 
+// --- 行のドラッグでの並べ替え（#741）。形はサイドバーのアイコン列（#364）と同じ ---
+
+const { dragId, startDrag, resetDrag } = useDragAndDrop()
+const drop = ref<{ id: string; side: 'top' | 'bottom' } | null>(null)
+
+function onDragOver(e: DragEvent, id: string) {
+  if (!dragId.value) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  const side = sideOf(e)
+  // dragover は連続して届くので、変わったときだけ書く。
+  if (drop.value?.id !== id || drop.value.side !== side) drop.value = { id, side }
+}
+
+function onDrop(id: string) {
+  const moved = dragId.value
+  const side = drop.value?.side ?? 'top'
+  endDrag()
+  if (moved && moved !== id) projectStore.moveHeldProject(moved, id, side)
+}
+
+function endDrag() {
+  resetDrag()
+  drop.value = null
+}
+
 function openSwitcher() {
   closeMenu()
   projectStore.toggleSwitcher()
@@ -162,9 +190,19 @@ onUnmounted(() => {
         v-for="entry in projectStore.heldProjects"
         :key="entry.id"
         class="menu-row"
-        :class="{ current: entry.id === projectStore.currentProject.id }"
+        :class="{
+          current: entry.id === projectStore.currentProject.id,
+          dragging: dragId === entry.id,
+          'drop-top': drop?.id === entry.id && drop.side === 'top',
+          'drop-bottom': drop?.id === entry.id && drop.side === 'bottom',
+        }"
         :title="entry.root"
+        draggable="true"
         @click="choose(entry.id)"
+        @dragstart="startDrag($event, entry.id)"
+        @dragover="onDragOver($event, entry.id)"
+        @drop.prevent="onDrop(entry.id)"
+        @dragend="endDrag"
       >
         <ProjectIcon :icon="entry.icon" />
         <ColorDot :color="entry.color" />
@@ -357,6 +395,19 @@ onUnmounted(() => {
 
 .menu-row.current {
   background: var(--tab-active-bg);
+}
+
+/* ドラッグでの並べ替え（#741）。入る位置を行の上下の線で示す（サイドバーのアイコン列と同じ）。 */
+.menu-row.dragging {
+  opacity: 0.4;
+}
+
+.menu-row.drop-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.menu-row.drop-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .row-name {

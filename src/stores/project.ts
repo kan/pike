@@ -20,6 +20,7 @@ import {
   rootKey,
 } from '../lib/projectPaths'
 import { moveProjectStorage, PROJECT_KEY_PREFIX } from '../lib/projectStorage'
+import { moveByKey } from '../lib/reorder'
 import { menuActions } from '../lib/shortcuts'
 import { loadJson, pushRecent } from '../lib/storage'
 import { stableKey } from '../lib/syncMerge'
@@ -203,13 +204,25 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * 復元した保持一覧を入れる（#264）。今見せているものを先頭に、記録の順で続ける。
+   * 復元した保持一覧を入れる（#264）。**記録の並びのまま入れる**（#741）。記録には今見せて
+   * いるものもその位置で入っている。
    *
-   * 先頭に置くのは**並びのため**で、載せる仕事ではない（現在地は上の watch が入れる）。
+   * 入っていなければ先頭に置く（#741 より前の形式の記録）。先頭に置くのは**並びのため**で、
+   * 載せる仕事ではない（現在地は上の watch が入れる）。
    */
   function setHeldProjects(ids: string[]) {
     const current = currentProject.value?.id
-    heldIds.value = [...new Set([...(current ? [current] : []), ...ids])]
+    const list = [...new Set(ids)]
+    heldIds.value = current && !list.includes(current) ? [current, ...list] : list
+  }
+
+  /**
+   * 保持の並びを入れ替える（#741。プルダウンの行のドラッグ）。並びは `projectSetParked` で
+   * Rust へ伝わり、`last_project.txt` に並びのまま書かれるので、再起動しても保たれる。
+   */
+  function moveHeldProject(moved: string, target: string, side: 'top' | 'bottom') {
+    const next = moveByKey(heldIds.value, (id) => id, moved, target, side)
+    if (next !== heldIds.value) heldIds.value = next
   }
 
   /**
@@ -1905,6 +1918,7 @@ export const useProjectStore = defineStore('project', () => {
     heldProjects,
     parkedProjectIds,
     setHeldProjects,
+    moveHeldProject,
     releaseProject,
     canMoveProject,
     moveProject,
