@@ -1025,6 +1025,7 @@ export default {
   'project.peek': 'Peek at the terminal',
   'project.peekEmpty': 'No output yet',
   'project.forget': 'Stop keeping this project',
+  'project.filterHeld': 'Filter kept projects',
   'project.moveToWindow': 'Move to another window',
   'project.moveMenuTitle': 'Move "{name}" to',
   'project.moveNewWindow': 'New window',

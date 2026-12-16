@@ -1023,6 +1023,7 @@ export default {
   'project.peek': 'ターミナルの様子を見る',
   'project.peekEmpty': 'まだ出力がありません',
   'project.forget': '保持をやめる',
+  'project.filterHeld': '保持中のプロジェクトを絞り込む',
   'project.moveToWindow': '別のウィンドウへ移動',
   'project.moveMenuTitle': '「{name}」の移動先',
   'project.moveNewWindow': '新しいウィンドウ',
