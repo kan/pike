@@ -46,6 +46,7 @@ import {
   type ShellType,
   SIDEBAR_PANELS,
   type SidebarPanel,
+  type SidebarSide,
   shellFromId,
   shellId,
   shellProfileLabel,
@@ -786,6 +787,8 @@ export interface PersistedSettings {
    * サイドバーのアイコン列の並びと表示（#364）。**同期の対象**（好みはマシンに依存しない）。
    * 1 本の配列で持つ（並び用と非表示用に割ると、片方にだけあるパネルの扱いが要る）。
    * 形の保証は `sanitizeSidebarIcons`（全パネルがちょうど 1 回ずつ出る）。
+   * 左右のどちらに置くか（#749）も同じ配列の `side` で持つ（左右で配列を割ると、片方にしか
+   * 無いパネルを「全パネルがちょうど 1 回ずつ」で保証できなくなる）。
    */
   sidebarIcons: SidebarIcon[]
   /**
@@ -898,6 +901,8 @@ export function activeSiteRules(rules: SiteRule[]): SiteRulePayload[] {
 export interface SidebarIcon {
   panel: SidebarPanel
   hidden: boolean
+  /** 置き場（#749）。`side` を知らない古い版の値は左として読む。 */
+  side: SidebarSide
 }
 
 export interface BrowserBookmark {
@@ -937,11 +942,12 @@ function sanitizeSidebarIcons(v: unknown): SidebarIcon[] {
       const panel = (e as { panel?: unknown })?.panel
       if (typeof panel !== 'string' || !isSidebarPanel(panel) || seen.has(panel)) continue
       seen.add(panel)
-      out.push({ panel, hidden: (e as { hidden?: unknown }).hidden === true })
+      const side: SidebarSide = (e as { side?: unknown }).side === 'right' ? 'right' : 'left'
+      out.push({ panel, hidden: (e as { hidden?: unknown }).hidden === true, side })
     }
   }
   for (const panel of SIDEBAR_PANELS) {
-    if (!seen.has(panel)) out.push({ panel, hidden: false })
+    if (!seen.has(panel)) out.push({ panel, hidden: false, side: 'left' })
   }
   return out
 }
@@ -1500,11 +1506,33 @@ export const useSettingsStore = defineStore('settings', () => {
   function setSidebarIconHidden(panel: SidebarPanel, hidden: boolean) {
     const list = sidebarIcons.value
     if (list.some((i) => i.panel === panel && i.hidden === hidden)) return
-    sidebarIcons.value = list.map((i) => (i.panel === panel ? { panel, hidden } : i))
+    sidebarIcons.value = list.map((i) => (i.panel === panel ? { ...i, hidden } : i))
   }
 
-  function moveSidebarIcon(moved: SidebarPanel, target: SidebarPanel, side: 'top' | 'bottom') {
-    const next = moveByKey(sidebarIcons.value, (i) => i.panel, moved, target, side)
+  /** パネルを左右の置き場へ移す（#749）。並びの中の位置は変えない。 */
+  function setSidebarIconSide(panel: SidebarPanel, side: SidebarSide) {
+    const list = sidebarIcons.value
+    if (list.some((i) => i.panel === panel && i.side === side)) return
+    sidebarIcons.value = list.map((i) => (i.panel === panel ? { ...i, side } : i))
+  }
+
+  /** パネルの置き場（#749）。一覧に無ければ左。 */
+  function sidebarIconSide(panel: SidebarPanel): SidebarSide {
+    return sidebarIcons.value.find((i) => i.panel === panel)?.side ?? 'left'
+  }
+
+  /**
+   * `target` の上か下へ動かす。**置き場も `target` に合わせる**（#749）: 反対の列のアイコンへ
+   * 落とすのが、左右をまたいで移す操作になる。
+   */
+  function moveSidebarIcon(moved: SidebarPanel, target: SidebarPanel, pos: 'top' | 'bottom') {
+    const targetSide = sidebarIconSide(target)
+    // 側が変わらないときは元の配列のまま渡す（動かない落とし方で書き込みを起こさない）。
+    const sided =
+      sidebarIconSide(moved) === targetSide
+        ? sidebarIcons.value
+        : sidebarIcons.value.map((i) => (i.panel === moved ? { ...i, side: targetSide } : i))
+    const next = moveByKey(sided, (i) => i.panel, moved, target, pos)
     if (next !== sidebarIcons.value) sidebarIcons.value = next
   }
 
@@ -2329,6 +2357,8 @@ export const useSettingsStore = defineStore('settings', () => {
     forgetUrlHost,
     sidebarIcons,
     setSidebarIconHidden,
+    setSidebarIconSide,
+    sidebarIconSide,
     moveSidebarIcon,
     resetSidebarIcons,
     browserBookmarks,

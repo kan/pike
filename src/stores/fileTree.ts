@@ -154,7 +154,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
   /**
    * パネルが見えるようになったときの入口（`FileTreePanel` の `onMounted`）。
    *
-   * **溜めておいた変更を流すのもここ（#303）。** `activePanel` を別に watch すると、
+   * **溜めておいた変更を流すのもここ（#303）。** 開いているパネル（`sidebar.isVisible`）を別に watch すると、
    * 「パネルが開いた」という 1 つの事実に反応する場所が 2 つになり、しかもストア側の
    * watch がパネルの `onMounted` より先に走るぶん、順序が暗黙の契約になる。ここなら
    * プロジェクトが変わっていれば `initTree`（＝全部読み直し）に落ちるので、溜めたぶんが
@@ -204,7 +204,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
   function applyDirChanges(dirs: string[]) {
     const root = useProjectStore().activeRoot
     if (!root) return
-    const visible = useSidebarStore().activePanel === 'files'
+    const visible = useSidebarStore().isVisible('files')
     for (const dir of dirs) {
       if (!isLiveDir(dir, root)) {
         // 畳んであるディレクトリはキャッシュを捨てるだけでよい（開くときに読み直す）

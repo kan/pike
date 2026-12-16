@@ -120,7 +120,7 @@ async function forwardPort(containerId: string) {
 }
 
 function refreshIfActive() {
-  if (sidebar.activePanel === 'docker') {
+  if (sidebar.isVisible('docker')) {
     dockerStore.refreshAll()
     dockerStore.startPolling()
   } else {
@@ -128,16 +128,20 @@ function refreshIfActive() {
   }
 }
 
-watch(() => sidebar.activePanel, refreshIfActive)
+watch(() => sidebar.isVisible('docker'), refreshIfActive)
 watch(
   () => projectStore.currentProject?.id,
   () => {
-    if (sidebar.activePanel === 'docker') dockerStore.refreshAll()
+    if (sidebar.isVisible('docker')) dockerStore.refreshAll()
   },
 )
 
 onMounted(refreshIfActive)
-onUnmounted(() => dockerStore.stopPolling())
+// 見えたまま外れたとき（左右のサイドバーのあいだで移した、#749）は止めない。移った先の
+// インスタンスが先にマウントされて始めたポーリングを、こちらが後から止めてしまう。
+onUnmounted(() => {
+  if (!sidebar.isVisible('docker')) dockerStore.stopPolling()
+})
 </script>
 
 <template>

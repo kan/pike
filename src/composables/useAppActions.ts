@@ -165,7 +165,7 @@ export function useAppActions(): Record<AppActionId, () => void> & {
    */
   function openSearch() {
     // **グローバルモードでは何もしない。** サイドバーを描かないので `SearchPanel` は一生
-    // マウントされず、`activePanel` に書いた値だけが localStorage に残って次に開く
+    // マウントされず、開いたパネルとして書いた値だけが localStorage に残って次に開く
     // プロジェクトウィンドウの既定パネルを変えてしまう。8 つのパネルアクションのうち
     // **キーを持つのはこれだけ**なので、グローバルウィンドウから飛んでくるのもこれだけ。
     if (globalMode.value) return

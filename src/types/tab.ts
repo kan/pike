@@ -807,3 +807,6 @@ export type SidebarPanel = (typeof SIDEBAR_PANELS)[number]
 export function isSidebarPanel(value: string): value is SidebarPanel {
   return (SIDEBAR_PANELS as readonly string[]).includes(value)
 }
+
+/** サイドバーの置き場（#749）。パネルはどちらか一方にだけ置く。既定は左。 */
+export type SidebarSide = 'left' | 'right'

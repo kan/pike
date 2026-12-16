@@ -172,12 +172,12 @@ async function bootstrap() {
         return useGitStore().refreshStatus()
       },
       openPanel: (name: string) => {
-        sidebar.openPanel(name as Exclude<typeof sidebar.activePanel, null>)
+        sidebar.openPanel(name as Parameters<typeof sidebar.openPanel>[0])
       },
-      // パネルを閉じる。開いているパネルは永続化されるので、前の spec が開いたものが残る
+      // パネルを閉じる（左右とも）。開いているパネルは永続化されるので、前の spec が開いたものが残る
       // （Git パネルが開いていると子 webview を作らない。#396 / #418）。
       closePanel: () => {
-        sidebar.setPanel(null)
+        sidebar.closeAll()
       },
       // ファイルツリーの git ステータス色を撮るため、gitStore.status を直接セットする。
       // 通常 git status はフェッチ駆動だが、files パネルだけ開くと発火しないため。
@@ -192,7 +192,7 @@ async function bootstrap() {
       // パネル系 spec は prepare の後に openPanel、global 系は enterGlobalMode で開き直す。
       resetTabs: () => {
         globalMode.value = false
-        sidebar.setPanel(null)
+        sidebar.closeAll()
         // **作業領域の分割も戻す（#308）。** タブを閉じても `split` と `focusedPane` は
         // 残るので、分割を撮った次の it は空の左ペインから始まり、そこで開いたタブが
         // 右へ入る（分割の撮影を足したときに、後続の撮影が丸ごとそうなった）。

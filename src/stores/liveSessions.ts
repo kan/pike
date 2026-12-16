@@ -277,7 +277,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
 
   /** パネルか詳細のタブ（シングルトン）が見えているか。 */
   const viewing = computed(() => {
-    if (sidebar.activePanel === 'sessions') return true
+    if (sidebar.isVisible('sessions')) return true
     const tab = tabStore.tabs.find((t) => t.kind === 'agent-sessions')
     return !!tab && tabStore.isTabVisible(tab.id)
   })

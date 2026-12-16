@@ -50,19 +50,32 @@ export function useAnchoredPopup(el: Readonly<Ref<HTMLElement | null>>): Anchore
     return el.value?.getBoundingClientRect() ?? null
   }
 
+  /**
+   * 画面の座標を、この要素の `left` / `top` の座標へ直す。
+   *
+   * **`.ui-zoom` の中に置いたポップアップは、`left` / `top` に倍率が掛かる。** 測る矩形と
+   * カーソルの座標は画面の px なので、割り戻さないと UI のフォントサイズを既定から変えたときに
+   * 倍率のぶん右下へずれる。右のサイドバー（#749）では、ずれた先の画面の残り幅に合わせて
+   * メニューの幅まで縮む。`currentCSSZoom` が無いエンジンでは割り戻さない（今までと同じ）。
+   */
+  function toStyleSpace(p: PopupPoint): PopupPoint {
+    const zoom = el.value?.currentCSSZoom || 1
+    return { x: p.x / zoom, y: p.y / zoom }
+  }
+
   async function placeNear(anchor: DOMRect) {
     const size = await measure()
-    if (size) pos.value = placeNearAnchor(anchor, size)
+    if (size) pos.value = toStyleSpace(placeNearAnchor(anchor, size))
   }
 
   async function placeBeside(anchor: DOMRect) {
     const size = await measure()
-    if (size) pos.value = placeBesideAnchor(anchor, size)
+    if (size) pos.value = toStyleSpace(placeBesideAnchor(anchor, size))
   }
 
   async function placeAt(point: PopupPoint) {
     const size = await measure()
-    if (size) pos.value = clampToViewport(point, size)
+    if (size) pos.value = toStyleSpace(clampToViewport(point, size))
   }
 
   function reset() {

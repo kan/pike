@@ -11,11 +11,22 @@ import {
   watch,
 } from 'vue'
 import { useAnchoredPopup } from '../../composables/useAnchoredPopup'
-import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useDragResize } from '../../composables/useDragResize'
 import { useGitStore } from '../../stores/git'
-import { useSidebarStore } from '../../stores/sidebar'
-import type { SidebarPanel } from '../../types/tab'
+import { otherSide, PANEL_MAX_WIDTH, useSidebarStore } from '../../stores/sidebar'
+import type { SidebarPanel, SidebarSide } from '../../types/tab'
+
+/**
+ * 左右のどちらのサイドバーか（#749）。`App.vue` が 1 つずつ置く。**パネルは置き場の設定
+ * （`sidebarIcons` の `side`）でどちらか一方にだけ並ぶ**ので、同じパネルの部品が 2 つの
+ * インスタンスに同時にマウントされることは無い。
+ *
+ * 左だけが持つもの: プロジェクトの帯（#298）・歯車のメニュー・更新の確認。右は自分に
+ * 割り振られたアイコンが 1 つも無く、パネルも開いていなければ何も描かない（既定の見た目は
+ * #749 より前と同じ）。
+ */
+const props = defineProps<{ side: SidebarSide }>()
+const isLeft = props.side === 'left'
 
 const ProjectPanel = defineAsyncComponent(() => import('../panels/ProjectPanel.vue'))
 const FileTreePanel = defineAsyncComponent(() => import('../panels/FileTreePanel.vue'))
@@ -113,28 +124,35 @@ const shortcutsModal = useShortcutsModal()
 const showGearMenu = ref(false)
 const updater = useUpdater()
 
+/** この側で開いているパネル（閉じていれば null）。 */
+const panel = computed(() => sidebar.open[props.side])
+
 /**
  * 開いているパネルがそのプロジェクトで使えないなら、ファイルツリーへ逃がす（#353）。
  *
- * パネルの選択はマシンに 1 つ（`pike:activePanel`）なので、issue パネルを開いたまま
+ * パネルの選択は側ごとにマシンに 1 つ（`pike:activePanel` と `:right`）なので、issue パネルを開いたまま
  * GitHub でないプロジェクトへ切り替えると、アイコンが消えたうえに「使えません」だけが
- * 残る。**ここが置き場**: サイドバーは自分の `activePanel` の持ち主で、プロジェクトを
+ * 残る。**ここが置き場**: サイドバーは自分の側の開閉の持ち主で、プロジェクトを
  * 持たないウィンドウには居ない（居ても直す相手が無い）。
+ *
+ * **ファイルツリーが反対の側に置かれていれば、この側は閉じる**（#749）。パネルは
+ * どちらか一方にだけ置くので、この側でファイルツリーを開くことはできない。
  *
  * **監視するのは判定そのもの**（プロジェクトの id ではなく）。あれを鍵にすると、origin を
  * 聞き終えて答えが出たときに再評価されない: 一時プロジェクトと初めて開くプロジェクトは
  * `project.remoteUrl` を持たないので、切り替えた瞬間にはまだ答えが出ていない。
  */
 watch(
-  () => !!sidebar.activePanel && isPanelRuledOut(sidebar.activePanel),
+  () => !!panel.value && isPanelRuledOut(panel.value),
   (ruledOut) => {
-    if (ruledOut) sidebar.fallbackPanel('files')
+    if (ruledOut) sidebar.fallbackPanel(props.side, sidebar.sideOf('files') === props.side ? 'files' : null)
   },
   { immediate: true },
 )
 
 onMounted(() => {
-  updater.startBackgroundCheck()
+  // 更新の確認はウィンドウに 1 回（歯車のメニューを持つ左だけ）。
+  if (isLeft) updater.startBackgroundCheck()
 })
 
 // Pull/push option menus (#179): right-clicking the header button offers the
@@ -430,23 +448,30 @@ const ICONS: { [P in SidebarPanel]: IconDef & { panel: P } } = {
  */
 const orderedIcons = computed(() =>
   settingsStore.sidebarIcons.flatMap((s) =>
-    isPanelAvailable(s.panel) ? [{ def: ICONS[s.panel] as IconDef, hidden: s.hidden }] : [],
+    isPanelAvailable(s.panel) ? [{ def: ICONS[s.panel] as IconDef, hidden: s.hidden, side: s.side }] : [],
   ),
 )
 
-/** アイコン列に実際に並べるもの（隠したものを除く）。パネルの見出しは `ICONS` を
- *  直に引くので、隠れているパネルをパレットから開いても名前が出る。 */
-const navIcons = computed(() => orderedIcons.value.filter((i) => !i.hidden).map((i) => i.def))
+/** この側のアイコン列に実際に並べるもの（隠したもの・反対の側のものを除く）。パネルの
+ *  見出しは `ICONS` を直に引くので、隠れているパネルをパレットから開いても名前が出る。 */
+const navIcons = computed(() => orderedIcons.value.filter((i) => !i.hidden && i.side === props.side).map((i) => i.def))
+
+/** 何かを描くか。左は常に、右はアイコンかパネルがあるときだけ（#749）。 */
+const rendered = computed(() => isLeft || navIcons.value.length > 0 || !!panel.value)
 
 // --- 並べ替えと非表示（#364） ------------------------------------------------
 // 非表示はアイコン列から外すだけで、パネルそのものは使える（パレットや `Ctrl+Shift+F` の
 // 入口は残す）。利用者が選んで隠したものを、明示的に開きに来た操作まで止める理由が無い。
-const { dragId: iconDragId, startDrag: startIconDrag, resetDrag: resetIconDrag } = useDragAndDrop<SidebarPanel>()
+//
+// 掴んでいるアイコンはストア（`sidebar.draggingIcon`）に置き、左右の列で共有する（#749）。
+// 反対の列のアイコンに落とすとそちらの側へ移り、列の空いたところに落とすと末尾ではなく
+// 並びの位置のまま置き場だけが変わる。
 const iconDrop = ref<{ panel: SidebarPanel; side: 'top' | 'bottom' } | null>(null)
 
 function onIconDragOver(e: DragEvent, panel: SidebarPanel) {
-  if (!iconDragId.value) return
+  if (!sidebar.draggingIcon) return
   e.preventDefault()
+  e.stopPropagation()
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
   const side = sideOf(e)
   // dragover は連続して届くので、変わったときだけ書く（毎回書くとアイコン列が描き直される）。
@@ -454,14 +479,34 @@ function onIconDragOver(e: DragEvent, panel: SidebarPanel) {
 }
 
 function onIconDrop(panel: SidebarPanel) {
-  const moved = iconDragId.value
+  const moved = sidebar.draggingIcon
   const side = iconDrop.value?.side ?? 'top'
   endIconDrag()
   if (moved && moved !== panel) settingsStore.moveSidebarIcon(moved, panel, side)
 }
 
+/** 列の空いたところ（アイコンの無い場所）。反対の列から来たものだけを受ける。 */
+function onStripDragOver(e: DragEvent) {
+  const moved = sidebar.draggingIcon
+  if (!moved || sidebar.sideOf(moved) === props.side) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  if (iconDrop.value) iconDrop.value = null
+}
+
+function onStripDrop() {
+  const moved = sidebar.draggingIcon
+  endIconDrag()
+  if (moved) settingsStore.setSidebarIconSide(moved, props.side)
+}
+
+function onStripDragLeave(e: DragEvent) {
+  // 列の外へ出たら印を消す（子のアイコンの間を移るだけの dragleave は無視する）。
+  if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) iconDrop.value = null
+}
+
 function endIconDrag() {
-  resetIconDrag()
+  sidebar.endIconDrag()
   iconDrop.value = null
 }
 
@@ -493,24 +538,14 @@ function setIconHidden(panel: SidebarPanel, hidden: boolean) {
   settingsStore.setSidebarIconHidden(panel, hidden)
 }
 
-/**
- * **新しく**隠れたパネルが開いていたら閉じる。開いたままだと、アイコンの無いパネルが残って
- * 閉じる入口が見えなくなる。操作したウィンドウだけでなく、ブロードキャストや同期で届いた
- * ウィンドウでも閉じるよう、呼び出し側ではなく設定の変化を見る。
- *
- * **「隠れているパネルが開いている」を条件にしないこと**: パレットで隠したパネルを開いた
- * 瞬間に閉じてしまう（隠したパネルも使える、という方針に反する）。
- */
-watch(
-  () => settingsStore.sidebarIcons,
-  (now, prev) => {
-    const open = sidebar.activePanel
-    if (!open) return
-    const hiddenNow = now.some((i) => i.panel === open && i.hidden)
-    const hiddenBefore = prev.some((i) => i.panel === open && i.hidden)
-    if (hiddenNow && !hiddenBefore) sidebar.setPanel(null)
-  },
-)
+/** 反対の側へ移す（#749）。開いていれば、移った先で開き直す（ストアが設定の変化を見る）。 */
+function moveIconToOtherSide(panel: SidebarPanel) {
+  closeIconMenu()
+  settingsStore.setSidebarIconSide(panel, otherSide(props.side))
+}
+
+// 新しく隠れたパネルを閉じるのは `stores/sidebar.ts` の watch（置き場が変わったときの
+// 開き直しと同じ場所。どちらも `sidebarIcons` に合わせて開いているパネルを直す）。
 
 function resetIcons() {
   closeIconMenu()
@@ -518,7 +553,7 @@ function resetIcons() {
 }
 
 /** 今開いているパネルの行（見出し・更新ボタンが読む）。 */
-const activeIcon = computed<IconDef | undefined>(() => (sidebar.activePanel ? ICONS[sidebar.activePanel] : undefined))
+const activeIcon = computed<IconDef | undefined>(() => (panel.value ? ICONS[panel.value] : undefined))
 
 /** panel → manual-relative help target (`page#anchor`). 全パネルを網羅する `Record` なので、
  *  パネルを足してマニュアルの行き先を書き忘れると型エラーになる（`?` ボタンだけ黙って
@@ -538,19 +573,20 @@ const PANEL_HELP: Record<SidebarPanel, string> = {
   sessions: 'terminal-and-agents.md#エージェントのセッション一覧',
   browser: 'browser.md#ブラウザパネル',
 }
-const panelHelp = computed(() => (sidebar.activePanel ? PANEL_HELP[sidebar.activePanel] : undefined))
+const panelHelp = computed(() => (panel.value ? PANEL_HELP[panel.value] : undefined))
 
-/** panel → current badge/marker, recomputed once per reactive change (not per render). */
+/** panel → current badge/marker, recomputed once per reactive change (not per render).
+ *  この側の列に並ぶものだけを計算する（反対の側のぶんはあちらのインスタンスが持つ）。 */
 const badges = computed(() => {
   const map: Partial<Record<SidebarPanel, BadgeInfo | null>> = {}
-  for (const item of Object.values<IconDef>(ICONS)) {
+  for (const item of navIcons.value) {
     if (item.badge) map[item.panel] = item.badge()
   }
   return map
 })
 const markers = computed(() => {
   const map: Partial<Record<SidebarPanel, MarkerInfo | null>> = {}
-  for (const item of Object.values<IconDef>(ICONS)) {
+  for (const item of navIcons.value) {
     if (item.marker) map[item.panel] = item.marker()
   }
   return map
@@ -562,15 +598,30 @@ function iconTitle(item: IconDef) {
   return note ? `${base} (${note})` : base
 }
 
+/**
+ * 広げても残す作業領域の幅（#749。サイドバーの論理 px）。左右のパネルを両方広げると
+ * 作業領域が潰れるので、ドラッグで広げられる上限をここで絞る。
+ */
+const WORK_AREA_MIN = 320
+
+const rootEl = useTemplateRef<HTMLElement>('rootEl')
 let startWidth = 0
+let maxWidth = PANEL_MAX_WIDTH
 
 const { start: onResizeStart } = useDragResize({
   onStart: () => {
-    startWidth = sidebar.panelWidth
+    startWidth = sidebar.widths[props.side]
+    // 作業領域（`TabPane` の根）が今より詰められる分だけ広げられる。ドラッグの始めに
+    // 1 回だけ測る（パネルが広がるぶん作業領域が縮むので、動かしながら測り直すと上限が動く）。
+    const zoom = settingsStore.uiZoom
+    const work = rootEl.value?.parentElement?.querySelector<HTMLElement>(':scope > .tab-pane')
+    const spare = work ? work.getBoundingClientRect().width / zoom - WORK_AREA_MIN : Number.POSITIVE_INFINITY
+    maxWidth = Math.min(PANEL_MAX_WIDTH, startWidth + Math.max(0, spare))
   },
   // The sidebar carries the UI zoom, so a viewport-px mouse delta corresponds to
-  // delta / zoom logical px on the (zoomed) panel width.
-  onMove: (dx) => sidebar.setPanelWidth(startWidth + dx / settingsStore.uiZoom),
+  // delta / zoom logical px on the (zoomed) panel width. 右のパネルはハンドルが左端に
+  // あるので、左へ動かすほど広がる。
+  onMove: (dx) => sidebar.setPanelWidth(props.side, startWidth + (isLeft ? dx : -dx) / settingsStore.uiZoom, maxWidth),
 })
 
 onUnmounted(() => {
@@ -579,25 +630,32 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="sidebar ui-zoom">
+  <div v-if="rendered" ref="rootEl" class="sidebar ui-zoom" :class="side">
     <!--
-      プロジェクトの表示と切替（#298）。**パネルが開いているときだけここに出す**: 畳んだ
+      プロジェクトの表示と切替（#298）。**左のパネルが開いているときだけここに出す**: 畳んだ
       サイドバーは 48px しかなく名前が読めないので、そのあいだは `TabPane` が横幅の空いた
-      タブバーの左に同じ部品を出す。
+      タブバーの左に同じ部品を出す。右のサイドバーには出さない（#749。ウィンドウに 1 つの概念）。
     -->
-    <ProjectSelect v-if="sidebar.isPanelOpen" class="sidebar-project" />
+    <ProjectSelect v-if="isLeft && panel" class="sidebar-project" />
     <!--
       プロジェクトカラー（#121）はここに敷く（#298）。ウィンドウ左端の 3px の線だったものを
       面に広げたもので、隣のプロジェクトバーと同じ色になるので 2 つで 1 つの帯に見える。
     -->
-    <nav class="icon-strip" :style="accentStyle" @contextmenu.prevent="openIconMenu($event, null)">
+    <nav
+      class="icon-strip"
+      :style="accentStyle"
+      @contextmenu.prevent="openIconMenu($event, null)"
+      @dragover="onStripDragOver"
+      @dragleave="onStripDragLeave"
+      @drop.prevent="onStripDrop"
+    >
       <button
         v-for="item in navIcons"
         :key="item.panel"
         class="icon-button"
         :class="{
-          active: sidebar.activePanel === item.panel,
-          dragging: iconDragId === item.panel,
+          active: panel === item.panel,
+          dragging: sidebar.draggingIcon === item.panel,
           'drop-top': iconDrop?.panel === item.panel && iconDrop.side === 'top',
           'drop-bottom': iconDrop?.panel === item.panel && iconDrop.side === 'bottom',
         }"
@@ -605,9 +663,9 @@ onUnmounted(() => {
         draggable="true"
         @click="sidebar.togglePanel(item.panel)"
         @contextmenu.prevent.stop="openIconMenu($event, item.panel)"
-        @dragstart="startIconDrag($event, item.panel)"
+        @dragstart="sidebar.startIconDrag($event, item.panel)"
         @dragover="onIconDragOver($event, item.panel)"
-        @drop.prevent="onIconDrop(item.panel)"
+        @drop.prevent.stop="onIconDrop(item.panel)"
         @dragend="endIconDrag"
       >
         <component :is="item.icon" :size="22" :stroke-width="1.5" class="icon" />
@@ -624,7 +682,7 @@ onUnmounted(() => {
         >{{ markers[item.panel]?.kind === 'alert' ? '!' : '' }}</span>
       </button>
       <div class="icon-spacer" />
-      <div class="gear-wrapper">
+      <div v-if="isLeft" class="gear-wrapper">
         <div v-if="showGearMenu" class="gear-menu popup-surface" @mousedown.stop>
           <!-- ポータブル版は自分を更新しない（#451）。 -->
           <template v-if="updater.supported">
@@ -668,7 +726,7 @@ onUnmounted(() => {
         </button>
       </div>
     </nav>
-    <aside v-if="sidebar.isPanelOpen" class="panel" :style="{ width: sidebar.panelWidth + 'px' }">
+    <aside v-if="panel" class="panel" :style="{ width: sidebar.widths[side] + 'px' }">
       <div class="panel-header">
         <span class="panel-title">{{ t(activeIcon?.labelKey ?? '') }}</span>
         <!--
@@ -677,7 +735,7 @@ onUnmounted(() => {
           ボタンと更新ボタンのあいだに隙間が開く。
         -->
         <div class="header-actions">
-          <template v-if="sidebar.activePanel === 'files'">
+          <template v-if="panel === 'files'">
             <button class="header-btn" :title="t('fileTree.newFile')" @click="fileTreeRef?.startCreateAtRoot('file')">
               <FilePlus :size="14" :stroke-width="2" />
             </button>
@@ -688,11 +746,11 @@ onUnmounted(() => {
           <!-- 版はツールチップで（#376 でパネルの中の重複した表示を外したので、版はここだけが出す。
                WSL は distro の rg を使うので、どの版かで出せる機能が変わる。#304） -->
           <span
-            v-if="sidebar.activePanel === 'search'"
+            v-if="panel === 'search'"
             class="backend-badge"
             :title="searchStore.backendInfo?.version ?? ''"
           >{{ searchStore.backend ?? '...' }}</span>
-          <template v-if="sidebar.activePanel === 'issues' && issuesStore.visible">
+          <template v-if="panel === 'issues' && issuesStore.visible">
             <!-- 作成は Pike の中で持たないので、GitHub の新規 issue ページをブラウザのタブで開く
                  （行のクリックと同じ。#530）。 -->
             <button
@@ -740,7 +798,7 @@ onUnmounted(() => {
           </template>
           <!-- 今のブランチの run だけに絞る（#457）。絞っているあいだはボタンを塗る。 -->
           <button
-            v-if="sidebar.activePanel === 'ci' && ciStore.visible"
+            v-if="panel === 'ci' && ciStore.visible"
             class="header-btn"
             :class="{ primary: ciStore.branchOnly }"
             data-testid="ci-branch-only"
@@ -749,7 +807,7 @@ onUnmounted(() => {
           >
             <GitBranch :size="14" :stroke-width="2" />
           </button>
-          <template v-if="sidebar.activePanel === 'git'">
+          <template v-if="panel === 'git'">
             <button
               class="header-btn"
               :class="{ primary: gitStore.status?.behind }"
@@ -799,20 +857,20 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="panel-content">
-        <ProjectPanel v-if="sidebar.activePanel === 'projects'" />
-        <FileTreePanel v-else-if="sidebar.activePanel === 'files'" ref="fileTreeRef" />
-        <GitPanel v-else-if="sidebar.activePanel === 'git'" />
-        <SearchPanel v-else-if="sidebar.activePanel === 'search'" />
-        <DockerPanel v-else-if="sidebar.activePanel === 'docker'" />
-        <DbPanel v-else-if="sidebar.activePanel === 'db'" />
-        <TasksPanel v-else-if="sidebar.activePanel === 'tasks'" ref="tasksRef" />
-        <OutlinePanel v-else-if="sidebar.activePanel === 'outline'" />
-        <DiagnosticsPanel v-else-if="sidebar.activePanel === 'diagnostics'" />
-        <IssuesPanel v-else-if="sidebar.activePanel === 'issues'" />
-        <CiPanel v-else-if="sidebar.activePanel === 'ci'" />
-        <AgentSessionsPanel v-else-if="sidebar.activePanel === 'sessions'" />
-        <BrowserPanel v-else-if="sidebar.activePanel === 'browser'" />
-        <span v-else class="placeholder">{{ sidebar.activePanel }} panel (coming soon)</span>
+        <ProjectPanel v-if="panel === 'projects'" />
+        <FileTreePanel v-else-if="panel === 'files'" ref="fileTreeRef" />
+        <GitPanel v-else-if="panel === 'git'" />
+        <SearchPanel v-else-if="panel === 'search'" />
+        <DockerPanel v-else-if="panel === 'docker'" />
+        <DbPanel v-else-if="panel === 'db'" />
+        <TasksPanel v-else-if="panel === 'tasks'" ref="tasksRef" />
+        <OutlinePanel v-else-if="panel === 'outline'" />
+        <DiagnosticsPanel v-else-if="panel === 'diagnostics'" />
+        <IssuesPanel v-else-if="panel === 'issues'" />
+        <CiPanel v-else-if="panel === 'ci'" />
+        <AgentSessionsPanel v-else-if="panel === 'sessions'" />
+        <BrowserPanel v-else-if="panel === 'browser'" />
+        <span v-else class="placeholder">{{ panel }} panel (coming soon)</span>
       </div>
       <div class="resize-handle drag-x-handle" @mousedown="onResizeStart"></div>
     </aside>
@@ -854,11 +912,18 @@ onUnmounted(() => {
         <button @click="setIconHidden(iconMenu.panel, true)">
           {{ t('sidebar.hideIcon', { name: t(ICONS[iconMenu.panel].labelKey) }) }}
         </button>
+        <!-- 左右の置き場を移す（#749）。開いていれば移った先で開き直す。 -->
+        <button data-testid="sidebar-move-side" @click="moveIconToOtherSide(iconMenu.panel)">
+          {{ t(isLeft ? 'sidebar.moveToRight' : 'sidebar.moveToLeft') }}
+        </button>
         <div class="ctx-separator" />
       </template>
       <button v-for="i in orderedIcons" :key="i.def.panel" class="icon-menu-item" @click="setIconHidden(i.def.panel, !i.hidden)">
         <Check :size="14" :class="{ invisible: i.hidden }" />
         <span>{{ t(i.def.labelKey) }}</span>
+        <!-- 右に置いたものには印を付ける（一覧は左右のどちらからも全部を並べる。右の列は
+             全部隠すと消えるので、戻す入口は左のメニューにも要る）。 -->
+        <span v-if="i.side === 'right'" class="ctx-key">{{ t('sidebar.onRight') }}</span>
       </button>
       <div class="ctx-separator" />
       <button @click="resetIcons">{{ t('sidebar.resetIcons') }}</button>
@@ -878,6 +943,37 @@ onUnmounted(() => {
   height: 100%;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border);
+}
+
+/* 右のサイドバー（#749）は左の鏡写し。アイコン列を外側（右端）に、パネルをその内側に置く。
+   プロジェクトの帯は持たないので、パネルは上まで通す。作業領域との境目の線は左側に引く。 */
+.sidebar.right {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+.sidebar.right .icon-strip {
+  grid-column: 2;
+}
+
+.sidebar.right .panel {
+  grid-column: 1;
+  grid-row: 1 / -1;
+}
+
+.sidebar.right .resize-handle {
+  right: auto;
+  left: -3px;
+}
+
+.sidebar.right .icon-button.active::before {
+  left: auto;
+  right: 0;
+}
+
+.icon-menu-item .ctx-key {
+  margin-left: auto;
+  padding-left: 16px;
 }
 
 /* **列の幅を決めるのは `.panel` だけにする。** `auto` の列は中身の max-content で広がるので、

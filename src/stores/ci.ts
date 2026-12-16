@@ -415,7 +415,7 @@ export const useCiStore = defineStore('ci', () => {
 
   /** 操作の直後に、実行中の run が無くても取り直しを続ける期限（epoch ms。0 は無し）。 */
   const watchUntil = ref(0)
-  const panelOpen = computed(() => useSidebarStore().activePanel === 'ci')
+  const panelOpen = computed(() => useSidebarStore().isVisible('ci'))
   const hasRunning = computed(() => runs.value.some((r) => r.state === 'running'))
 
   /**
