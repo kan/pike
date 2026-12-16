@@ -9,6 +9,7 @@ import { installKey, type ShellType, shellToPlatform } from '../types/tab'
 import { type AgentId, agentById } from './agents'
 import { basename, stripTrailingSep } from './paths'
 import { isSameOrUnder, type ProjectPlatform, rootKey } from './projectPaths'
+import { byManualOrder } from './reorder'
 
 /**
  * グループの並び。**返答待ちが先頭**: 利用者が手を出さないと進まないものから見せる。次が
@@ -253,6 +254,137 @@ export function withCollapsedKey(keys: readonly string[], key: string, collapse:
 export function selectedSections<T extends { key: string }>(sections: readonly T[], selected: string | null): T[] {
   const one = selected ? sections.find((s) => s.key === selected) : undefined
   return one ? [one] : [...sections]
+}
+
+/**
+ * 一覧の並べ方（#748）。`status` は状態ごと（返答待ち・稼働中・アイドル・最近）、`project` はプロジェクトごと
+ * （プロジェクトのグループ → プロジェクト → セッション）。パネルと詳細のタブで 1 つの値を共有する。
+ */
+export type LiveViewMode = 'status' | 'project'
+/** 並べ方の置き場（マシンの中だけ。見る人の好みだが、折り畳みと同じ置き場にそろえる）。 */
+export const LIVE_VIEW_KEY = 'pike:live-sessions-view'
+/** 長く動いていないアイドルのセッションを隠すか（#748）。並べ方と同じく、パネルと詳細のタブで共有する。 */
+export const LIVE_HIDE_STALE_KEY = 'pike:live-sessions-hide-stale'
+/** プロジェクトごとの表示で畳んだプロジェクト（`LiveFolder.key`）の置き場（#748）。 */
+export const LIVE_FOLDER_COLLAPSED_KEY = 'pike:live-sessions-folder-collapsed'
+
+export function asLiveViewMode(value: unknown): LiveViewMode {
+  return value === 'project' ? 'project' : 'status'
+}
+
+/** 「その他」（登録済みのプロジェクトに当たらないセッション）のまとまりの鍵。プロジェクトの id と重ならない。 */
+export const LIVE_OTHER_FOLDER = '\u0000other'
+
+/** プロジェクトごとの表示の 1 つのまとまり（#748）。`project` が null なら「その他」。 */
+export interface LiveFolder<T, P> {
+  /** プロジェクトの id（「その他」は `LIVE_OTHER_FOLDER`）。折り畳みの鍵にも使う。 */
+  key: string
+  project: P | null
+  /** 状態の順（返答待ちが先）、同じ状態の中は状態が変わった時刻の新しい順（`groupLiveSessions` と同じ）。 */
+  sessions: T[]
+}
+
+/** プロジェクトのグループ（#203）1 つぶん。`name` が null のものは見出しを出さない（グループの無いプロジェクトと「その他」）。 */
+export interface LiveFolderGroup<T, P> {
+  name: string | null
+  folders: LiveFolder<T, P>[]
+}
+
+/**
+ * プロジェクトごとにまとめる（#748）。**並びはプロジェクトパネルのグループ表示と同じ**: グループの無い
+ * プロジェクトが先頭、次に `groups`（#203 の並び）の順で各グループ、グループの中は手で並べた順
+ * （`order`）→ 名前の順。**登録済みのプロジェクトに当たらないセッションは末尾の「その他」**にまとめる。
+ * セッションの無いプロジェクトとグループは出さない。
+ *
+ * まとまりの規則を新しく持たない（Herdr のようにフォルダを手で作ったりパスの規則で集めたりしない）。
+ * プロジェクトのグループに無い名前のグループ（別のウィンドウが足した直後など）は、知っているグループの後ろに名前の順で置く。
+ */
+export function groupLiveByProject<
+  T extends LiveSession & { project: P | null },
+  P extends { id: string; name: string; group?: string; order?: number },
+>(rows: readonly T[], groups: readonly string[]): LiveFolderGroup<T, P>[] {
+  const byProject = new Map<string, { project: P; sessions: T[] }>()
+  const other: T[] = []
+  for (const row of rows) {
+    if (!row.project) {
+      other.push(row)
+      continue
+    }
+    const hit = byProject.get(row.project.id)
+    if (hit) hit.sessions.push(row)
+    else byProject.set(row.project.id, { project: row.project, sessions: [row] })
+  }
+  const groupOf = (p: P) => p.group?.trim() || null
+  const known = new Set(groups)
+  const extra = [...new Set([...byProject.values()].map((f) => groupOf(f.project)))]
+    .filter((g): g is string => !!g && !known.has(g))
+    .sort((a, b) => a.localeCompare(b))
+  const sortSessions = (list: readonly T[]) => groupLiveSessions(list).flatMap((g) => g.sessions)
+  const folderList = [...byProject.values()]
+  const out: LiveFolderGroup<T, P>[] = []
+  for (const name of [null, ...groups, ...extra]) {
+    const folders = folderList
+      .filter((f) => groupOf(f.project) === name)
+      .sort((a, b) => byManualOrder(a.project, b.project))
+      .map((f) => ({ key: f.project.id, project: f.project, sessions: sortSessions(f.sessions) }))
+    if (folders.length > 0) out.push({ name, folders })
+  }
+  if (other.length > 0) {
+    out.push({ name: null, folders: [{ key: LIVE_OTHER_FOLDER, project: null, sessions: sortSessions(other) }] })
+  }
+  return out
+}
+
+/** 畳んだまとまりに並べる印の数（#748。Herdr と同じ 8 個。超えたぶんは `+N`）。 */
+export const MAX_STATUS_MARKS = 8
+
+/**
+ * 畳んだまとまり（アカウント・プロジェクト）に並べる状態の印（#748）。**状態の順に並べる**（返答待ちが先頭に来て、
+ * 畳んでもどこに返答待ちがあるかが分かる）。`MAX_STATUS_MARKS` を超えたぶんは `more` に数える。
+ */
+export function liveStatusMarks<T extends Pick<LiveSession, 'status' | 'statusSince'>>(
+  sessions: readonly T[],
+  max = MAX_STATUS_MARKS,
+): { marks: T[]; more: number } {
+  const sorted = [...sessions].sort((a, b) => LIVE_STATUS_ORDER.indexOf(a.status) - LIVE_STATUS_ORDER.indexOf(b.status))
+  return { marks: sorted.slice(0, max), more: Math.max(0, sorted.length - max) }
+}
+
+/**
+ * 長く動いていないとみなす長さ（#748）。閉じ忘れたセッションを薄く出すのに使う。**Herdr の 1 日ではなく 2 時間**
+ * （利用者の判断）。1 日だと、その日のうちに放置したセッションが薄くならず、見つける役に立たない。
+ */
+export const LIVE_STALE_MS = 2 * 60 * 60 * 1000
+
+/**
+ * 長く動いていないセッションか（#748）。**状態が `LIVE_STALE_MS` のあいだ変わっていないもの**で、稼働中は
+ * 含めない（長いターンは動いている）。状態が変わった時刻を持たないものも含めない。
+ */
+export function isStaleLiveSession(s: Pick<LiveSession, 'status' | 'statusSince'>, now: number): boolean {
+  return s.status !== 'busy' && s.statusSince !== null && now - s.statusSince >= LIVE_STALE_MS
+}
+
+/**
+ * キーで前後へ移るときの行き先（#748）。`order` は一覧の順、`current` は今いる行の位置（無ければ -1）。
+ * 端では反対の端へ回る。`pick` に当たる行だけを数える（「次の返答待ち」）。当たる行が今いる行だけならその位置、
+ * 1 つも無ければ null。
+ */
+export function nextLiveIndex<T>(
+  order: readonly T[],
+  current: number,
+  step: 1 | -1,
+  pick: (row: T) => boolean = () => true,
+): number | null {
+  const n = order.length
+  if (n === 0) return null
+  // 今いる行が無いときは、進むなら先頭から、戻るなら末尾から探す。
+  const start = current < 0 ? (step === 1 ? -1 : n) : current
+  for (let i = 1; i <= n; i++) {
+    const at = (((start + step * i) % n) + n) % n
+    // 最後（i === n）は今いる行に戻る。当たるのがそれだけなら、そこを選び直す。
+    if (pick(order[at])) return at
+  }
+  return null
 }
 
 /**

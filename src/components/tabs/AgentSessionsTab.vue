@@ -1,18 +1,17 @@
 <script setup lang="ts">
 /**
- * 今動いているエージェントのセッションの詳細（#625 / #633）。簡易表示はサイドバーのパネル
- * （`AgentSessionsPanel.vue`）で、こちらはアカウントの見出し（2 つ以上あるときだけ）と状態ごとの
- * 見出しの下に 1 セッション 1 行で、パネルの幅に収まらない欄（ディレクトリ・起動した時刻・pid・版）まで並べる。一覧はパネルと同じストア
+ * 今動いているエージェントのセッションの詳細（#625 / #633 / #748）。簡易表示はサイドバーのパネル
+ * （`AgentSessionsPanel.vue`）で、こちらはアカウントの見出し（2 つ以上あるときだけ）と、状態ごとか
+ * プロジェクトごとの見出しの下に 1 セッション 1 行で、パネルの幅に収まらない欄（ディレクトリ・起動した時刻・pid・版）まで並べる。一覧・並べ方・折り畳みはパネルと同じストア
  * （`stores/liveSessions.ts`）で、このタブが見えているあいだはストアが自分で短い間隔に切り替える。
  */
-import { ArrowRight, RefreshCw } from 'lucide-vue-next'
+import { ArrowRight, ChevronDown, ChevronRight, Folder, Plus, RefreshCw } from 'lucide-vue-next'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from '../../i18n'
 import { LIVE_STATUS_ICONS } from '../../lib/liveSessionIcons'
 import {
   groupLiveSessions,
   LIVE_TAB_ACCOUNT_KEY,
-  liveRowKey,
   liveSessionJumpKey,
   liveStatusKey,
   selectedSections,
@@ -22,10 +21,17 @@ import { loadJson, saveJson } from '../../lib/storage'
 import { type LiveSessionRow, useLiveSessionsStore } from '../../stores/liveSessions'
 import { useProjectStore } from '../../stores/project'
 import { useTabStore } from '../../stores/tabs'
+import ColorDot from '../ColorDot.vue'
 import HelpButton from '../HelpButton.vue'
 import LiveAccountHeading from '../LiveAccountHeading.vue'
+// biome-ignore lint/style/useImportType: template の <LiveLaunchMenu> で使う（biome は template を読まない）
+import LiveLaunchMenu from '../LiveLaunchMenu.vue'
 // biome-ignore lint/style/useImportType: template の <LiveSessionMenu> で使う（biome は template を読まない）
 import LiveSessionMenu from '../LiveSessionMenu.vue'
+import LiveStateMark from '../LiveStateMark.vue'
+import LiveStatusMarks from '../LiveStatusMarks.vue'
+import LiveViewToggle from '../LiveViewToggle.vue'
+import ProjectIcon from '../ProjectIcon.vue'
 import TerminalPeekMark from '../TerminalPeekMark.vue'
 
 const props = defineProps<{ tabId: string }>()
@@ -33,6 +39,7 @@ const props = defineProps<{ tabId: string }>()
 const { t } = useI18n()
 const store = useLiveSessionsStore()
 const menu = useTemplateRef<InstanceType<typeof LiveSessionMenu>>('menu')
+const launchMenu = useTemplateRef<InstanceType<typeof LiveLaunchMenu>>('launchMenu')
 const projectStore = useProjectStore()
 const tabStore = useTabStore()
 
@@ -42,7 +49,10 @@ const tabStore = useTabStore()
 watch(
   () => tabStore.isTabVisible(props.tabId),
   (visible) => {
-    if (!visible) menu.value?.close()
+    if (!visible) {
+      menu.value?.close()
+      launchMenu.value?.close()
+    }
   },
 )
 
@@ -72,7 +82,7 @@ const shownKey = computed(() => (store.sections.some((s) => s.key === selected.v
  * （切り替えで 1 つを選んでいれば、そのアカウントだけ）。
  */
 const summary = computed(() =>
-  groupLiveSessions(shownSections.value.flatMap((s) => s.groups.flatMap((g) => g.sessions)))
+  groupLiveSessions(shownSections.value.flatMap((s) => s.sessions))
     .map((g) => `${t(liveStatusKey(g.status))} ${g.sessions.length}`)
     .join(' · '),
 )
@@ -114,6 +124,7 @@ function startedLabel(ms: number | null): string | null {
         <span v-if="store.checkedAt" class="updated">
           {{ t('liveSessions.updated', { when: updatedLabel(store.checkedAt) }) }}
         </span>
+        <LiveViewToggle :size="14" />
         <button class="icon-btn" :disabled="store.loading" :title="t('common.refresh')" @click="store.refresh()">
           <RefreshCw :size="14" :stroke-width="2" :class="{ spin: store.loading }" />
         </button>
@@ -161,69 +172,116 @@ function startedLabel(ms: number | null): string | null {
           <LiveAccountHeading class="account-title" :heading="section.heading" :size="14" />
           <span class="mono">{{ section.configDir }}</span>
         </div>
-        <p v-if="section.groups.length === 0" class="empty" :class="{ compact: store.showHeadings }">
+        <p v-if="section.total === 0" class="empty" :class="{ compact: store.showHeadings }">
           {{ t(store.emptyKey) }}
         </p>
-        <section v-for="group in section.groups" :key="group.status" class="group">
-          <h2 class="group-head" :class="group.status">
-            <component :is="LIVE_STATUS_ICONS[group.status]" :size="14" :stroke-width="2" />
-            <span>{{ t(liveStatusKey(group.status)) }}</span>
-            <span class="count">{{ group.sessions.length }}</span>
+        <template v-for="entry in store.sectionEntries(section)" :key="entry.key">
+          <!-- 状態の見出し（状態ごとの表示）。 -->
+          <h2 v-if="entry.kind === 'status'" class="group-head" :class="entry.status">
+            <component :is="LIVE_STATUS_ICONS[entry.status]" :size="14" :stroke-width="2" />
+            <span>{{ t(liveStatusKey(entry.status)) }}</span>
+            <span class="count">{{ entry.count }}</span>
           </h2>
+          <!-- プロジェクトのグループ（#203）の見出し（プロジェクトごとの表示。#748）。 -->
+          <h2 v-else-if="entry.kind === 'group'" class="group-head">
+            <Folder :size="14" :stroke-width="2" />
+            <span>{{ entry.name }}</span>
+          </h2>
+          <!-- プロジェクト（「その他」も）。パネルと同じく畳め、「+」でそこにエージェントを起動する。 -->
           <div
-            v-for="row in group.sessions"
-            :key="liveRowKey(row)"
+            v-else-if="entry.kind === 'folder'"
+            class="folder-head"
+            :class="{ here: entry.folder.project?.id === projectStore.currentProject?.id }"
+          >
+            <button
+              class="folder-toggle"
+              :aria-expanded="!entry.collapsed"
+              @click="store.setFolderCollapsed(entry.folder.key, !entry.collapsed)"
+            >
+              <component :is="entry.collapsed ? ChevronRight : ChevronDown" :size="14" :stroke-width="2" />
+              <template v-if="entry.folder.project">
+                <ProjectIcon :icon="entry.folder.project.icon" />
+                <ColorDot :color="entry.folder.project.color" />
+              </template>
+              <span class="folder-name">{{ entry.folder.project?.name ?? t('liveSessions.other') }}</span>
+              <LiveStatusMarks v-if="entry.collapsed" :sessions="entry.folder.sessions" />
+              <span v-else class="count">{{ entry.folder.sessions.length }}</span>
+            </button>
+            <span class="folder-root mono selectable">
+              {{ entry.folder.project?.root ?? t('liveSessions.otherHint') }}
+            </span>
+            <button
+              v-if="entry.folder.project"
+              class="icon-btn"
+              :title="t('liveSessions.launchIn', { name: entry.folder.project.name })"
+              :aria-label="t('liveSessions.launchIn', { name: entry.folder.project.name })"
+              @click="launchMenu?.open($event, entry.folder.project)"
+            >
+              <Plus :size="14" :stroke-width="2" />
+            </button>
+          </div>
+          <div
+            v-else
             class="row"
-            :class="{ here: row.here }"
-            @contextmenu="menu?.open($event, row)"
+            :class="{ here: entry.row.here, child: entry.inFolder, stale: entry.stale }"
+            :title="entry.stale ? t('liveSessions.stale') : undefined"
+            @contextmenu="menu?.open($event, entry.row)"
           >
             <div class="col-handle">
-              <span class="live-state-dot" :class="row.status" />
+              <LiveStateMark class="row-state" :status="entry.row.status" :stale="entry.stale" />
               <div class="handle-text selectable">
-                <div class="handle mono" :title="row.sessionId">{{ handle(row) }}</div>
-                <div class="sub mono">{{ subline(row) }}</div>
+                <div class="handle mono" :title="entry.row.sessionId">{{ handle(entry.row) }}</div>
+                <div class="sub mono">{{ subline(entry.row) }}</div>
               </div>
             </div>
             <div class="col-main selectable">
               <!-- 題が無いセッションは、1 列目の名前と同じものを繰り返さない。 -->
-              <div v-if="row.title || row.tabId" class="title">
+              <div v-if="entry.row.title || entry.row.tabId" class="title">
                 <!-- ホバーでターミナルの今の表示をチラ見する（#631。パネルと同じ印）。 -->
                 <!-- 押すとそのタブへ移る（パネルと違って行そのものは押せないので、印に付ける）。 -->
                 <TerminalPeekMark
-                  v-if="row.tabId"
+                  v-if="entry.row.tabId"
                   class="tab-mark"
-                  :title="t(liveSessionJumpKey(row))"
-                  :peekable="row.peekable"
-                  :resolve="() => store.tabForSession(row)"
-                  @click="store.jump(row)"
+                  :title="t(liveSessionJumpKey(entry.row))"
+                  :peekable="entry.row.peekable"
+                  :resolve="() => store.tabForSession(entry.row)"
+                  @click="store.jump(entry.row)"
                 />
-                <span v-if="row.title">{{ row.title }}</span>
+                <span v-if="entry.row.title">{{ entry.row.title }}</span>
               </div>
-              <div v-if="row.waitingFor" class="sub wait">
-                {{ t('liveSessions.waitingFor', { reason: row.waitingFor }) }}
+              <div v-if="entry.row.waitingFor" class="sub wait">
+                {{ t('liveSessions.waitingFor', { reason: entry.row.waitingFor }) }}
               </div>
-              <div class="sub mono">{{ row.cwd }}</div>
+              <div class="sub mono">{{ entry.row.cwd }}</div>
             </div>
             <div class="col-place selectable">
-              <div :class="{ muted: !row.project }">{{ row.project?.name ?? t('liveSessions.unregistered') }}</div>
-              <div v-if="row.gitBranch" class="sub branch">{{ row.gitBranch }}</div>
+              <!-- プロジェクトのアイコンと色（#748）。名前を読まずに見分けられるように。 -->
+              <div class="place" :class="{ muted: !entry.row.project }">
+                <template v-if="entry.row.project">
+                  <ProjectIcon :icon="entry.row.project.icon" />
+                  <ColorDot :color="entry.row.project.color" />
+                </template>
+                <span>{{ entry.row.project?.name ?? t('liveSessions.unregistered') }}</span>
+              </div>
+              <div v-if="entry.row.gitBranch" class="sub branch">{{ entry.row.gitBranch }}</div>
             </div>
             <div class="col-time">
-              <div>{{ store.since(row.statusSince) ?? '—' }}</div>
-              <div v-if="startedLabel(row.startedAt)" class="sub">
-                {{ t('liveSessions.startedAt', { when: startedLabel(row.startedAt) ?? '' }) }}
+              <div>{{ store.since(entry.row.statusSince) ?? '—' }}</div>
+              <div v-if="startedLabel(entry.row.startedAt)" class="sub">
+                {{ t('liveSessions.startedAt', { when: startedLabel(entry.row.startedAt) ?? '' }) }}
               </div>
             </div>
             <div class="col-jump">
-              <button class="jump" :title="t(liveSessionJumpKey(row))" @click="store.jump(row)">
+              <button class="jump" :title="t(liveSessionJumpKey(entry.row))" @click="store.jump(entry.row)">
                 <span>{{ t('liveSessions.jump') }}</span>
                 <ArrowRight :size="13" :stroke-width="2" />
               </button>
             </div>
           </div>
-        </section>
+        </template>
       </div>
       <LiveSessionMenu ref="menu" />
+      <LiveLaunchMenu ref="launchMenu" />
     </template>
   </div>
 </template>
@@ -307,14 +365,6 @@ function startedLabel(ms: number | null): string | null {
 
 .mono {
   font-family: var(--font-mono, monospace);
-}
-
-.group {
-  max-width: 1100px;
-}
-
-.group + .group {
-  margin-top: 22px;
 }
 
 /* アカウントの切り替え（#633）。選んでいるものだけ地を塗る。 */
@@ -420,6 +470,60 @@ function startedLabel(ms: number | null): string | null {
   font-weight: 400;
 }
 
+/* 見出し同士の間を空ける（アカウントの見出しのすぐ下の見出しは詰める）。 */
+.group-head:not(:first-child, .account-head + .group-head, .empty + .group-head) {
+  margin-top: 22px;
+}
+
+/* プロジェクトの行（#748）。押すと子の行を開閉する。root と「+」を右に並べる。 */
+.folder-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px 4px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.folder-head.here {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-active);
+  cursor: pointer;
+}
+
+.folder-toggle .count {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-root {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
 /* 1 セッション 1 行。名前・題と場所・プロジェクト・時間・移動の 5 列。 */
 .row {
   display: grid;
@@ -446,10 +550,26 @@ function startedLabel(ms: number | null): string | null {
   min-width: 0;
 }
 
-/* 状態の点の形と色は `theme.css` の `.live-state-dot`（パネルと共有）。 */
-.live-state-dot {
+/* プロジェクトの下に子として並ぶ行（#748）。 */
+.row.child {
+  padding-left: 24px;
+}
+
+/* 長く動いていないセッション（#748。パネルと同じ）。 */
+.row.stale {
+  opacity: 0.55;
+}
+
+/* 状態の印の形と色は `LiveStateMark.vue`（パネルと共有）。 */
+.row-state {
   margin-top: 6px;
   margin-left: 4px;
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .handle-text,

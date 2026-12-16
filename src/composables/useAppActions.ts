@@ -10,6 +10,7 @@ import { globalMode } from '../lib/window'
 import { useAgentStore } from '../stores/agents'
 import { useDiagnosticsStore } from '../stores/diagnostics'
 import { useGitStore } from '../stores/git'
+import { useLiveSessionsStore } from '../stores/liveSessions'
 import { useProjectStore } from '../stores/project'
 import { useSearchStore } from '../stores/search'
 import { FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, useSettingsStore } from '../stores/settings'
@@ -258,6 +259,10 @@ export function useAppActions(): Record<AppActionId, () => void> & {
       }
     },
     projectSwitcher: () => projectStore.toggleSwitcher(),
+    // セッションの一覧の順で移る（#748）。一覧を持つストアはサイドバーが作るが、ここで呼んでも同じものを得る。
+    nextLiveSession: () => void useLiveSessionsStore().step(1, false),
+    prevLiveSession: () => void useLiveSessionsStore().step(-1, false),
+    nextWaitingSession: () => void useLiveSessionsStore().step(1, true),
     previousProject: () => {
       if (!projectStore.openPreviousProject()) {
         useStatusMessageStore().show({ text: t('project.noPreviousProject'), variant: 'warn' })

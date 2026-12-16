@@ -87,6 +87,10 @@ export const APP_ACTIONS = [
   { id: 'projectSwitcher', palette: 'project' },
   // このウィンドウで直前に見ていたプロジェクトへ戻る（#741。`cd -` と同じで、続けて押すと行き来する）。
   { id: 'previousProject', palette: 'project', needsProject: true },
+  // セッションの一覧の順で前後のセッションへ移る・次の返答待ちへ移る（#748。順と移り方は `liveSessions.step`）。
+  { id: 'nextLiveSession', palette: 'terminal', needsProject: true },
+  { id: 'prevLiveSession', palette: 'terminal', needsProject: true },
+  { id: 'nextWaitingSession', palette: 'terminal', needsProject: true },
   { id: 'openDirectory', palette: 'project' },
   // ターミナルの現在地を登録する（#373。プロジェクトパネルの自動補完の置き換え）。
   { id: 'registerTerminalCwd', palette: 'project', labelKey: 'project.registerCwd' },
@@ -273,6 +277,14 @@ const VSCODE_BINDINGS: KeyBinding[] = [
   // なので、ターミナル上でも Pike が取る（readline の既定は `Ctrl+Alt+P` を使わない）。
   // スイッチャーと並べて覚えられるように `P` にした。
   { chords: ['Mod+Alt+P'], action: 'previousProject', terminalFirst: true },
+  // セッションの一覧の前後へ移る・次の返答待ちへ移る（#748）。どれもエージェントを動かしているターミナルから
+  // 押すので、ターミナル上でも Pike が取る（readline の既定はこの 3 つを使わない）。Herdr の `alt-up / down` は
+  // CodeMirror の行の移動と重なり、`Mod+Alt+↑↓` もカーソルの追加と重なるので、タブ移動（`Ctrl+PageDown` /
+  // mac の `⌘⇧]`）に Alt を足した並びにした。**Windows で `Ctrl+Alt+[ ]` にしないこと**: Windows は AltGr を
+  // Ctrl+Alt として届けるので、ドイツ語などの配列で括弧が打てなくなる（mac には AltGr が無い）。`W` は waiting。
+  { chords: ['Mod+Alt+PageDown'], macChords: ['Mod+Alt+]'], action: 'nextLiveSession', terminalFirst: true },
+  { chords: ['Mod+Alt+PageUp'], macChords: ['Mod+Alt+['], action: 'prevLiveSession', terminalFirst: true },
+  { chords: ['Mod+Alt+W'], action: 'nextWaitingSession', terminalFirst: true },
   // 実処理は別の層。エディタは CodeMirror、diff タブ・プレビュー・ターミナルは自前の window リスナ。
   { chords: ['Mod+S', 'Mod+H'] },
   // 検索はターミナルでも Pike が取る（readline の forward-char より、ほかのタブと揃うほうを採る）。

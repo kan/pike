@@ -6,7 +6,7 @@ import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { openMoveProjectMenu } from '../../composables/useMoveProjectMenu'
 import { useI18n } from '../../i18n'
 import { fuzzyMatch } from '../../lib/paths'
-import { insertAt, sideOf } from '../../lib/reorder'
+import { byManualOrder, insertAt, sideOf } from '../../lib/reorder'
 import { loadJson, saveJson } from '../../lib/storage'
 import { detectWslDistros, pickFolder } from '../../lib/tauri'
 import { useProjectStore } from '../../stores/project'
@@ -45,10 +45,7 @@ const recentFiltered = computed<ProjectConfig[]>(() => [...filteredProjects.valu
 
 /** Manual order first, then name for everything never dragged. */
 function sortByOrder(list: ProjectConfig[]): ProjectConfig[] {
-  return [...list].sort(
-    (a, b) =>
-      (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name),
-  )
+  return [...list].sort(byManualOrder)
 }
 
 const ungroupedProjects = computed<ProjectConfig[]>(() => {

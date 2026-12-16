@@ -2,13 +2,19 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   asKeyList,
+  groupLiveByProject,
   groupLiveSessions,
+  isStaleLiveSession,
+  LIVE_OTHER_FOLDER,
+  LIVE_STALE_MS,
   liveListHeading,
   liveListKey,
   liveListTitle,
   liveSessionJumpKey,
   liveSessionLabel,
   liveSessionTabKey,
+  liveStatusMarks,
+  nextLiveIndex,
   panelLiveOrder,
   projectForCwd,
   selectedSections,
@@ -213,6 +219,97 @@ test('タブとの突き合わせはエージェントと環境も見る（同�
   assert.equal(key, liveSessionTabKey('claude', { kind: 'wsl', distro: 'ubuntu' }, 'abc'))
   // 同じ環境ならシェルの種類は問わない（タブは cmd、一覧はホストの既定の PowerShell）。
   assert.equal(liveSessionTabKey('claude', pwsh, 'abc'), liveSessionTabKey('claude', { kind: 'cmd' }, 'abc'))
+})
+
+type P = { id: string; name: string; group?: string; order?: number }
+function row(id: string, status: LiveSession['status'], since: number, project: P | null) {
+  return { ...session(id, status, since), project }
+}
+
+test('プロジェクトごとの表示は、グループの無いもの → グループの順 → その他で並ぶ', () => {
+  const a: P = { id: 'a', name: 'alpha' }
+  const b: P = { id: 'b', name: 'beta', group: 'work', order: 1 }
+  const c: P = { id: 'c', name: 'charlie', group: 'work', order: 0 }
+  const d: P = { id: 'd', name: 'delta', group: 'hobby' }
+  const rows = [
+    row('1', 'idle', 1, b),
+    row('2', 'waiting', 2, b),
+    row('3', 'busy', 3, null),
+    row('4', 'idle', 4, a),
+    row('5', 'idle', 5, c),
+    row('6', 'idle', 6, d),
+  ]
+  const out = groupLiveByProject<(typeof rows)[number], P>(rows, ['work', 'hobby'])
+  assert.deepEqual(
+    out.map((g) => [g.name, g.folders.map((f) => f.key)]),
+    [
+      [null, ['a']],
+      // グループの中は手で並べた順（`order`）。
+      ['work', ['c', 'b']],
+      ['hobby', ['d']],
+      [null, [LIVE_OTHER_FOLDER]],
+    ],
+  )
+  // プロジェクトの中は返答待ちが先。
+  assert.deepEqual(
+    out[1].folders[1].sessions.map((s) => s.sessionId),
+    ['2', '1'],
+  )
+})
+
+test('知らないグループは知っているグループの後ろに名前の順で並び、空のグループは出さない', () => {
+  const x: P = { id: 'x', name: 'x', group: 'zeta' }
+  const y: P = { id: 'y', name: 'y', group: 'eta' }
+  const rows = [row('1', 'idle', 1, x), row('2', 'idle', 1, y)]
+  const out = groupLiveByProject<(typeof rows)[number], P>(rows, ['unused'])
+  assert.deepEqual(
+    out.map((g) => g.name),
+    ['eta', 'zeta'],
+  )
+})
+
+test('畳んだまとまりの印は返答待ちを先にして、上限を超えたぶんを数える', () => {
+  const list = [session('a', 'idle', 1), session('b', 'busy', 1), session('c', 'waiting', 1), session('d', 'idle', 1)]
+  const { marks, more } = liveStatusMarks(list, 3)
+  assert.deepEqual(
+    marks.map((m) => m.sessionId),
+    ['c', 'b', 'a'],
+  )
+  assert.equal(more, 1)
+  assert.equal(liveStatusMarks(list).more, 0)
+})
+
+test('2 時間状態が変わっていないセッションを動いていないとみなす（稼働中は除く）', () => {
+  const now = 10 * LIVE_STALE_MS
+  assert.equal(isStaleLiveSession({ status: 'idle', statusSince: now - LIVE_STALE_MS }, now), true)
+  assert.equal(isStaleLiveSession({ status: 'waiting', statusSince: now - LIVE_STALE_MS - 1 }, now), true)
+  assert.equal(isStaleLiveSession({ status: 'idle', statusSince: now - LIVE_STALE_MS + 1 }, now), false)
+  assert.equal(isStaleLiveSession({ status: 'busy', statusSince: 0 }, now), false)
+  assert.equal(isStaleLiveSession({ status: 'idle', statusSince: null }, now), false)
+})
+
+test('キーで移る先は端で反対側へ回り、条件に当たる行だけを数える', () => {
+  const order = ['a', 'b', 'c', 'd']
+  assert.equal(nextLiveIndex(order, 1, 1), 2)
+  assert.equal(nextLiveIndex(order, 3, 1), 0)
+  assert.equal(nextLiveIndex(order, 0, -1), 3)
+  // 今いる行が無ければ、進むなら先頭、戻るなら末尾から。
+  assert.equal(nextLiveIndex(order, -1, 1), 0)
+  assert.equal(nextLiveIndex(order, -1, -1), 3)
+  // 条件に当たる行だけ。今いる行しか当たらなければそこ、1 つも無ければ null。
+  assert.equal(
+    nextLiveIndex(order, 3, 1, (x) => x === 'b' || x === 'c'),
+    1,
+  )
+  assert.equal(
+    nextLiveIndex(order, 1, 1, (x) => x === 'b'),
+    1,
+  )
+  assert.equal(
+    nextLiveIndex(order, 1, 1, () => false),
+    null,
+  )
+  assert.equal(nextLiveIndex([], -1, 1), null)
 })
 
 test('移り先の説明はタブ → プロジェクト → ディレクトリの順', () => {

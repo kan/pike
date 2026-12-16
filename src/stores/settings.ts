@@ -735,6 +735,12 @@ export interface PersistedSettings {
    */
   desktopNotify: boolean
   /**
+   * セッションの一覧（#748）で、1 日のあいだ状態が変わっていないセッションを薄く出し、アイドルの印を雪の結晶に
+   * 替えるか（`lib/liveSessions.ts` の `isStaleLiveSession`）。閉じ忘れたセッションを見つけやすくする。
+   * **同期の対象**（好み）。既定はオン。
+   */
+  liveSessionsDimStale: boolean
+  /**
    * Docker パネルの compose 操作（up / down）の前に確認するか（#419）。確認ダイアログの
    * 「今後は確認しない」がここを切る。**同期の対象**（好み）。既定はオン。
    */
@@ -1354,6 +1360,8 @@ export function defaults(): PersistedSettings {
     agentNotifyIdle: false,
     // デスクトップ通知も既定で出す（#318）。
     desktopNotify: true,
+    // 長く動いていないセッションは既定で薄く出す（#748）。
+    liveSessionsDimStale: true,
     dockerComposeConfirm: true,
     issueHiddenLabels: ['on-hold'],
     forgeHosts: [],
@@ -1454,6 +1462,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const agentNotify = ref<AgentNotifyMode>(saved.agentNotify)
   const agentNotifyIdle = ref(saved.agentNotifyIdle)
   const desktopNotify = ref(saved.desktopNotify)
+  const liveSessionsDimStale = ref(saved.liveSessionsDimStale)
   const dockerComposeConfirm = ref(saved.dockerComposeConfirm)
   const issueHiddenLabels = ref<string[]>(saved.issueHiddenLabels)
   // 自前ホストの対応付け（#541）。**配列ごと差し替える**（設定画面も `sanitizeForgeHosts` を通した
@@ -2007,6 +2016,7 @@ export const useSettingsStore = defineStore('settings', () => {
       agentNotify: agentNotify.value,
       agentNotifyIdle: agentNotifyIdle.value,
       desktopNotify: desktopNotify.value,
+      liveSessionsDimStale: liveSessionsDimStale.value,
       dockerComposeConfirm: dockerComposeConfirm.value,
       issueHiddenLabels: issueHiddenLabels.value,
       forgeHosts: forgeHosts.value,
@@ -2074,6 +2084,7 @@ export const useSettingsStore = defineStore('settings', () => {
     agentNotify.value = s.agentNotify
     agentNotifyIdle.value = s.agentNotifyIdle
     desktopNotify.value = s.desktopNotify
+    liveSessionsDimStale.value = s.liveSessionsDimStale
     dockerComposeConfirm.value = s.dockerComposeConfirm
     issueHiddenLabels.value = s.issueHiddenLabels
     forgeHosts.value = s.forgeHosts
@@ -2206,6 +2217,7 @@ export const useSettingsStore = defineStore('settings', () => {
       agentNotify,
       agentNotifyIdle,
       desktopNotify,
+      liveSessionsDimStale,
       dockerComposeConfirm,
       issueHiddenLabels,
       browserJiraFeatures,
@@ -2303,6 +2315,7 @@ export const useSettingsStore = defineStore('settings', () => {
     agentNotify,
     agentNotifyIdle,
     desktopNotify,
+    liveSessionsDimStale,
     dockerComposeConfirm,
     issueHiddenLabels,
     forgeHosts,

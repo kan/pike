@@ -6,20 +6,35 @@ import { useFocusPolling } from '../composables/useFocusPolling'
 import { t } from '../i18n'
 import { type AgentId, agentById } from '../lib/agents'
 import {
+  asKeyList,
+  asLiveViewMode,
   deepestContaining,
+  groupLiveByProject,
   groupLiveSessions,
+  isStaleLiveSession,
+  LIVE_COLLAPSED_KEY,
+  LIVE_FOLDER_COLLAPSED_KEY,
+  LIVE_HIDE_STALE_KEY,
+  LIVE_VIEW_KEY,
+  type LiveFolderGroup,
   type LiveListHeading,
+  type LiveViewMode,
   liveListHeading,
   liveListKey,
   liveListTitle,
   livePlaceKey,
+  liveRowKey,
   liveSessionLabel,
   liveSessionTabKey,
+  nextLiveIndex,
+  panelLiveOrder,
   projectForCwd,
   stableLiveOrder,
+  withCollapsedKey,
 } from '../lib/liveSessions'
 import { openablePathForShell, relativeTime } from '../lib/paths'
 import { rootKey } from '../lib/projectPaths'
+import { loadJson, saveJson } from '../lib/storage'
 import {
   agentLiveSessionResumeDir,
   agentLiveSessions,
@@ -33,6 +48,7 @@ import type { LiveSession, LiveSessionList, LiveStatus } from '../types/liveSess
 import type { ProjectConfig } from '../types/project'
 import { type ShellType, shellToPlatform, type TabOwner, type TerminalTab, withEnv } from '../types/tab'
 import { useProjectStore } from './project'
+import { useSettingsStore } from './settings'
 import { useSidebarStore } from './sidebar'
 import { useStatusMessageStore } from './statusMessage'
 import { useTabStore } from './tabs'
@@ -85,8 +101,8 @@ export interface LiveSessionRow extends LiveSession {
   here: boolean
 }
 
-/** 着いたウィンドウへ渡すもの。行のうち、再開に要る欄をそのまま運ぶ。 */
-type RevealPayload = Pick<
+/** 着いたウィンドウへ渡すもの（セッションの行から）。行のうち、再開に要る欄をそのまま運ぶ。 */
+type SessionReveal = Pick<
   LiveSessionRow,
   'sessionId' | 'cwd' | 'agent' | 'status' | 'shell' | 'configDir' | 'configOverride'
 > & {
@@ -96,6 +112,19 @@ type RevealPayload = Pick<
   /** 着いたウィンドウですること。セッションを前に出すか、そのディレクトリでシェルを開くか。 */
   action: 'session' | 'terminal'
 }
+
+/**
+ * 着いたウィンドウへ渡すもの（プロジェクトの行の「+」から。#748）。そのプロジェクトで新しいエージェントを
+ * 起動する（タブバーの ▾ の起動行と同じく、プロジェクトのシェルと今の worktree で開く）。
+ */
+interface LaunchReveal {
+  projectId: string
+  action: 'launch'
+  command: string
+  title: string
+}
+
+type RevealPayload = SessionReveal | LaunchReveal
 
 /** アカウントの見出し 1 つと、その下の状態のグループ（#633）。 */
 export interface LiveSessionSection {
@@ -107,11 +136,35 @@ export interface LiveSessionSection {
   current: boolean
   configDir: string
   groups: { status: LiveStatus; sessions: LiveSessionRow[] }[]
+  /** プロジェクトごとの表示（#748。`groupLiveByProject`）。 */
+  folderGroups: LiveFolderGroup<LiveSessionRow, ProjectConfig>[]
+  /** 全セッション（状態の順）。畳んだ見出しに並べる印（`liveStatusMarks`）に使う。 */
+  sessions: LiveSessionRow[]
   /** セッションの数（折り畳んだ見出しにも出す）。 */
   total: number
   /** そのうち返答待ちの数。 */
   waiting: number
 }
+
+/**
+ * アカウントの中を描く順に並べた 1 項目（#748。`sectionEntries`）。パネルと詳細のタブが同じ並びを描く
+ * （片方の画面だけに並べ方を足さない）。
+ *
+ * - `status`：状態の見出し（状態ごとの表示）
+ * - `group`：プロジェクトのグループ（#203）の見出し（プロジェクトごとの表示）
+ * - `folder`：プロジェクト（「その他」は `project` が null）。畳める
+ * - `row`：セッション。`inFolder` はプロジェクトの下に子として並ぶもの（プロジェクトの名前を繰り返さない）
+ */
+export type LiveEntry =
+  | { kind: 'status'; key: string; status: LiveStatus; count: number }
+  | { kind: 'group'; key: string; name: string }
+  | {
+      kind: 'folder'
+      key: string
+      folder: LiveFolderGroup<LiveSessionRow, ProjectConfig>['folders'][number]
+      collapsed: boolean
+    }
+  | { kind: 'row'; key: string; row: LiveSessionRow; inFolder: boolean; stale: boolean }
 
 /**
  * 再開のコマンド。**別のアカウントには、エージェントの `configEnv`（Claude なら `CLAUDE_CONFIG_DIR`）を
@@ -120,7 +173,7 @@ export interface LiveSessionSection {
  * 置き場が変わる）。
  */
 function resumeLine(
-  row: Pick<RevealPayload, 'agent' | 'sessionId' | 'configOverride'>,
+  row: Pick<SessionReveal, 'agent' | 'sessionId' | 'configOverride'>,
   shell: ShellType,
 ): string | null {
   const def = agentById(row.agent)
@@ -150,6 +203,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
   const projectStore = useProjectStore()
   const tabStore = useTabStore()
   const sidebar = useSidebarStore()
+  const settings = useSettingsStore()
 
   const lists = ref<LiveSessionList[]>([])
   /** 前回の答え（JSON）。同じなら `lists` を差し替えない（行の組み直しと描き直しを省く）。 */
@@ -167,6 +221,59 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
    */
   const checkedAt = ref(0)
   let seq = 0
+
+  /**
+   * 並べ方（#748）と、畳んだアカウント（#633）・プロジェクト（#748）。**パネルと詳細のタブで 1 つを共有する**
+   * ので、ここに置く（キーで前後へ移る順もこれで決まる）。localStorage に置き、マシンの中だけで覚える
+   * （設定ディレクトリのパスやプロジェクトの id を含む鍵なので、同期しても他のマシンでは当たらない）。
+   */
+  const viewMode = ref<LiveViewMode>(asLiveViewMode(loadJson<unknown>(LIVE_VIEW_KEY, 'status')))
+  const collapsedAccounts = ref<string[]>(asKeyList(loadJson<unknown>(LIVE_COLLAPSED_KEY, [])))
+  const collapsedFolders = ref<string[]>(asKeyList(loadJson<unknown>(LIVE_FOLDER_COLLAPSED_KEY, [])))
+
+  function setViewMode(mode: LiveViewMode) {
+    viewMode.value = mode
+    saveJson(LIVE_VIEW_KEY, mode)
+  }
+
+  /**
+   * 長く動いていないアイドルのセッション（薄く出すもの）を一覧から隠すか（#748）。**隠すのはアイドルだけ**:
+   * 返答待ちは長く放置していても、こちらの返事を待っているので隠さない。薄く出す設定（`liveSessionsDimStale`）を
+   * 止めているあいだは効かない（何が隠れるかが見えないため）。
+   */
+  const hideStaleIdle = ref(loadJson<unknown>(LIVE_HIDE_STALE_KEY, false) === true)
+  function setHideStaleIdle(hide: boolean) {
+    hideStaleIdle.value = hide
+    saveJson(LIVE_HIDE_STALE_KEY, hide)
+  }
+
+  /**
+   * 畳む・開く。**書く直前に読み直し、なりたい状態を渡す**（`withCollapsedKey`）: 別のウィンドウのパネルが
+   * 畳んだぶんを、このウィンドウの古い写しで消さない（`storage.ts` の `rememberAskedKey` と同じ理由）。
+   */
+  function setCollapsed(storageKey: string, target: typeof collapsedAccounts, key: string, collapse: boolean) {
+    const next = withCollapsedKey(asKeyList(loadJson<unknown>(storageKey, [])), key, collapse)
+    saveJson(storageKey, next)
+    target.value = next
+  }
+  const isAccountCollapsed = (key: string) => collapsedAccounts.value.includes(key)
+  const isFolderCollapsed = (key: string) => collapsedFolders.value.includes(key)
+  const setAccountCollapsed = (key: string, collapse: boolean) =>
+    setCollapsed(LIVE_COLLAPSED_KEY, collapsedAccounts, key, collapse)
+  const setFolderCollapsed = (key: string, collapse: boolean) =>
+    setCollapsed(LIVE_FOLDER_COLLAPSED_KEY, collapsedFolders, key, collapse)
+
+  // 別のウィンドウで変えたぶんも写す（`storage` は書いたウィンドウ以外に届く）。写さないと、次にここで押したとき、
+  // その変化が押していない見出しにまとめて現れる。
+  function onStorage(e: StorageEvent) {
+    if (e.key === LIVE_COLLAPSED_KEY) collapsedAccounts.value = asKeyList(loadJson<unknown>(LIVE_COLLAPSED_KEY, []))
+    else if (e.key === LIVE_FOLDER_COLLAPSED_KEY)
+      collapsedFolders.value = asKeyList(loadJson<unknown>(LIVE_FOLDER_COLLAPSED_KEY, []))
+    else if (e.key === LIVE_VIEW_KEY) viewMode.value = asLiveViewMode(loadJson<unknown>(LIVE_VIEW_KEY, 'status'))
+    else if (e.key === LIVE_HIDE_STALE_KEY) hideStaleIdle.value = loadJson<unknown>(LIVE_HIDE_STALE_KEY, false) === true
+  }
+  window.addEventListener('storage', onStorage)
+  onScopeDispose(() => window.removeEventListener('storage', onStorage))
 
   /** パネルか詳細のタブ（シングルトン）が見えているか。 */
   const viewing = computed(() => {
@@ -353,23 +460,116 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
    * 見出しに環境を足すのは、一覧が 2 つ以上の環境にまたがるときだけ。distro の名前を文字で添えるのは、
    * WSL の distro が 2 つ以上あるときだけ（アイコンが同じなので）。
    */
+  /**
+   * 長く動いていないセッションか（#748。`isStaleLiveSession`）。設定で止められる。**取り直すたびに判定し直させる**
+   * （`checkedAt` を読む。`since` と同じ理由）。
+   */
+  const staleKeys = computed(() => {
+    if (!settings.liveSessionsDimStale) return new Set<string>()
+    const now = checkedAt.value || Date.now()
+    return new Set(rows.value.filter((r) => isStaleLiveSession(r, now)).map(liveRowKey))
+  })
+  const isStale = (row: LiveSessionRow) => staleKeys.value.has(liveRowKey(row))
+  const isHiddenStale = (row: LiveSessionRow) => hideStaleIdle.value && row.status === 'idle' && isStale(row)
+  /** 隠しているセッションの数（切り替えのボタンに出す）。 */
+  const hiddenStaleCount = computed(() => rows.value.filter(isHiddenStale).length)
+
   const sections = computed<LiveSessionSection[]>(() => {
     const places = new Set(listRows.value.map(({ list }) => livePlaceKey(list.shell)))
     const distros = new Set(
       listRows.value.flatMap(({ list }) => (list.shell.kind === 'wsl' ? [livePlaceKey(list.shell)] : [])),
     )
-    const all = listRows.value.map(({ list, rows }) => ({
-      key: liveListKey(list),
-      title: liveListTitle(list, places.size > 1),
-      heading: liveListHeading(list, places.size > 1, distros.size > 1),
-      current: list.current,
-      configDir: list.configDir,
-      groups: groupLiveSessions(rows),
-      total: rows.length,
-      waiting: rows.filter((r) => r.status === 'waiting').length,
-    }))
+    const all = listRows.value.map(({ list, rows: listed }) => {
+      const rows = listed.filter((r) => !isHiddenStale(r))
+      const groups = groupLiveSessions(rows)
+      return {
+        key: liveListKey(list),
+        title: liveListTitle(list, places.size > 1),
+        heading: liveListHeading(list, places.size > 1, distros.size > 1),
+        current: list.current,
+        configDir: list.configDir,
+        groups,
+        folderGroups: groupLiveByProject<LiveSessionRow, ProjectConfig>(rows, projectStore.groups),
+        sessions: groups.flatMap((g) => g.sessions),
+        total: rows.length,
+        waiting: rows.filter((r) => r.status === 'waiting').length,
+      }
+    })
     return stableLiveOrder(all)
   })
+
+  /**
+   * アカウントの中を、今の並べ方で描く順に並べる（#748。`LiveEntry`）。**描く順とキーで移る順の両方がこれを読む**
+   * （順の決め方を 2 か所に持たない）。`includeCollapsed` でなければ、畳んだプロジェクトの子の行は入れない。
+   * 鍵はアカウントの中で一意（同じプロジェクトが別のアカウントにも出るので、描く側はアカウントの鍵と組にする）。
+   */
+  function walkSection(section: LiveSessionSection, includeCollapsed: boolean): LiveEntry[] {
+    const rowEntry = (row: LiveSessionRow, inFolder: boolean): LiveEntry => ({
+      kind: 'row',
+      key: `row:${liveRowKey(row)}`,
+      row,
+      inFolder,
+      stale: staleKeys.value.has(liveRowKey(row)),
+    })
+    if (viewMode.value === 'status') {
+      return section.groups.flatMap((g): LiveEntry[] => [
+        { kind: 'status', key: `status:${g.status}`, status: g.status, count: g.sessions.length },
+        ...g.sessions.map((row) => rowEntry(row, false)),
+      ])
+    }
+    return section.folderGroups.flatMap((g): LiveEntry[] => [
+      ...(g.name ? [{ kind: 'group' as const, key: `group:${g.name}`, name: g.name }] : []),
+      ...g.folders.flatMap((folder): LiveEntry[] => {
+        const collapsed = isFolderCollapsed(folder.key)
+        return [
+          { kind: 'folder', key: `folder:${folder.key}`, folder, collapsed },
+          ...(collapsed && !includeCollapsed ? [] : folder.sessions.map((row) => rowEntry(row, true))),
+        ]
+      }),
+    ])
+  }
+
+  /** アカウントの鍵 → 描く順（`walkSection`）。描くたびに組み直さないよう computed にしておく。 */
+  const entries = computed(() => new Map(sections.value.map((s) => [s.key, walkSection(s, false)])))
+  const sectionEntries = (section: LiveSessionSection): LiveEntry[] => entries.value.get(section.key) ?? []
+
+  /**
+   * 一覧の順（#748。キーで前後へ移るときの順）。**パネルに見えている順**で、アカウントはパネルの並び
+   * （`panelLiveOrder`）。`includeCollapsed` でなければ畳んだアカウントとプロジェクトを飛ばす。
+   */
+  function listOrder(includeCollapsed: boolean): LiveSessionRow[] {
+    const headings = showHeadings.value
+    return panelLiveOrder(sections.value, isAccountCollapsed).flatMap((s) => {
+      if (!includeCollapsed && headings && isAccountCollapsed(s.key)) return []
+      const list = includeCollapsed ? walkSection(s, true) : sectionEntries(s)
+      return list.flatMap((e) => (e.kind === 'row' ? [e.row] : []))
+    })
+  }
+
+  /**
+   * キーで一覧の前後のセッションへ移る（#748）。**今いる行は、作業中のタブで動いているセッション**（無ければ
+   * 先頭か末尾から）。`waitingOnly` なら返答待ちだけを数え、畳んだものも含める（畳んでいても返答待ちへは
+   * 行けるように）。移る先は行を押したときと同じ（`jump`）。
+   */
+  async function step(direction: 1 | -1, waitingOnly: boolean): Promise<void> {
+    const order = listOrder(waitingOnly)
+    const active = tabStore.activeTabId
+    const current = active ? order.findIndex((r) => r.tabId === active) : -1
+    const wanted = (r: LiveSessionRow) => !waitingOnly || r.status === 'waiting'
+    // **今いるタブの行は飛ばす。** 同じ会話の行が 2 つあると（`peekable` が偽の場合）どちらも同じタブを持つので、
+    // 飛ばさないと 2 つ目へ移ってまた同じタブを開き、そこから先へ進めなくなる。
+    const at = nextLiveIndex(order, current, direction, (r) => wanted(r) && (!active || r.tabId !== active))
+    if (at === null) {
+      // 当たるのが今いるタブだけなら、移らずに済ませる。
+      if (current !== -1 && order.some((r) => r.tabId === active && wanted(r))) return
+      useStatusMessageStore().show({
+        text: t(waitingOnly ? 'liveSessions.noWaiting' : 'liveSessions.noSessions'),
+        variant: 'warn',
+      })
+      return
+    }
+    await jump(order[at])
+  }
   /** 見出しを出すか。一覧が 1 つなら出さない（#625 のころと同じ見た目）。 */
   const showHeadings = computed(() => sections.value.length > 1)
   /** サイドバーのアイコンの件数。**全アカウントの合計**（Codex は返答待ちを持たない）。 */
@@ -424,9 +624,8 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
    * セッションのプロジェクトへ行き、そのプロジェクトを見せているウィンドウで `action` をさせる。
    * プロジェクトが無ければディレクトリを開く（登録するかは設定に従う）。
    */
-  async function goTo(row: LiveSessionRow, action: RevealPayload['action']) {
-    const project = projectStore.currentProject
-    if (!project) return
+  async function goTo(row: LiveSessionRow, action: SessionReveal['action']) {
+    if (!projectStore.currentProject) return
     const owner = row.project ?? (await projectFromMainWorktree(row.cwd, row.shell))
     if (!owner) {
       // シェルを開くだけならプロジェクトは要らない。今のウィンドウでそのディレクトリに開く
@@ -435,7 +634,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       else await projectStore.openDirectory(openablePathForShell(row.shell, row.cwd))
       return
     }
-    const payload: RevealPayload = {
+    await goToProject(owner, {
       projectId: owner.id,
       sessionId: row.sessionId,
       cwd: row.cwd,
@@ -446,7 +645,21 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       shell: row.shell,
       configDir: row.configDir,
       configOverride: row.configOverride,
-    }
+    })
+  }
+
+  /**
+   * プロジェクトの行の「+」（#748）。そのプロジェクトへ行き、見せているウィンドウで新しいエージェントを起動する
+   * （行き先の決め方はセッションへ飛ぶときと同じ。`goToProject`）。
+   */
+  async function launchIn(project: ProjectConfig, command: string, title: string) {
+    await goToProject(project, { projectId: project.id, action: 'launch', command, title })
+  }
+
+  /** `owner` を見せているウィンドウ（無ければこのウィンドウを切り替えて）で `reveal` させる。 */
+  async function goToProject(owner: ProjectConfig, payload: RevealPayload) {
+    const project = projectStore.currentProject
+    if (!project) return
     if (owner.id !== project.id) {
       // **このウィンドウが保持しているなら、ここで切り替えて待つ。** `focusOrSwitch` は保持している
       // ウィンドウ（自分を含む）に切り替えを頼むだけで返るので、待てない。
@@ -550,6 +763,16 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     }
     pending = null
     await windowRestore().catch(() => {})
+    if (payload.action === 'launch') {
+      // タブバーの ▾ の起動行と同じ置き場（プロジェクトのシェルと、選んでいる worktree）。
+      tabStore.addTerminalTab({
+        cwd: projectStore.activeRoot,
+        shell: project.shell,
+        autoStart: payload.command,
+        title: payload.title,
+      })
+      return
+    }
     // **シェルは、プロジェクトがセッションと同じ環境ならプロジェクトのもの**（利用者が選んだ
     // シェル。`projectForCwd` は同じ環境のプロジェクトしか返さないので、ふつうはこちら）。
     const shell = livePlaceKey(project.shell) === livePlaceKey(payload.shell) ? project.shell : payload.shell
@@ -627,6 +850,19 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     emptyKey,
     checkedAt,
     since,
+    isStale,
+    sectionEntries,
+    viewMode,
+    setViewMode,
+    hideStaleIdle,
+    setHideStaleIdle,
+    hiddenStaleCount,
+    isAccountCollapsed,
+    setAccountCollapsed,
+    isFolderCollapsed,
+    setFolderCollapsed,
+    step,
+    launchIn,
     refresh,
     jump,
     openTerminalAt,

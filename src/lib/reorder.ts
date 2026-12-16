@@ -2,6 +2,14 @@
  * ドラッグでの並べ替えの共有部。プロジェクト一覧（#203）とサイドバーのアイコン列（#364）が使う。
  */
 
+/**
+ * グループの中のプロジェクトの並び（#203）。手で並べた順（`order`）が先で、一度も動かしていないものは名前の順。
+ * プロジェクトパネルのグループ表示と、セッションの一覧のプロジェクトごとの表示（#748）が共有する。
+ */
+export function byManualOrder(a: { order?: number; name: string }, b: { order?: number; name: string }): number {
+  return (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)
+}
+
 /** ポインタが要素の上下どちらの半分にいるか（縦に並ぶ一覧のドロップ位置）。 */
 export function sideOf(e: DragEvent): 'top' | 'bottom' {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
