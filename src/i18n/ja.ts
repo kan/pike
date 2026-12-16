@@ -881,6 +881,8 @@ export default {
   'git.aheadInfo': 'リモートより {count} コミット先行',
   'git.behindInfo': 'リモートより {count} コミット遅延',
   'git.listView': 'リスト',
+  'git.treeView': 'ディレクトリのツリーで表示',
+  'git.flatView': 'パスの一覧で表示',
   'git.graphView': 'グラフ',
   'git.graphResize': 'ドラッグでグラフの幅を変更（ダブルクリックで元に戻す）',
   // コミットタブ（#374）

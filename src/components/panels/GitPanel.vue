@@ -1,5 +1,18 @@
 <script setup lang="ts">
-import { ArrowUp, Check, ChevronDown, ChevronRight, FileDiff, Minus, Plus, Undo2 } from 'lucide-vue-next'
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FileDiff,
+  Folder,
+  FolderOpen,
+  List,
+  ListTree,
+  Minus,
+  Plus,
+  Undo2,
+} from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useActiveFile } from '../../composables/useActiveFile'
 import { useAnchoredPopup } from '../../composables/useAnchoredPopup'
@@ -8,6 +21,7 @@ import { confirmDialog, infoDialog, promptDialog } from '../../composables/useCo
 import { useDragResize } from '../../composables/useDragResize'
 import { useGitFileActions } from '../../composables/useGitFileActions'
 import { useI18n } from '../../i18n'
+import { buildChangeTree, type ChangeTreeRow, flattenChangeTree } from '../../lib/changeTree'
 import { fileIconSvg } from '../../lib/fileIcons'
 import { buildCommitLink } from '../../lib/forge'
 import { buildGraph, DOT_RADIUS, LANE_WIDTH, ROW_HEIGHT } from '../../lib/gitGraph'
@@ -188,6 +202,40 @@ function switchToList() {
   saveJson(LAST_LOG_VIEW_KEY, 'list')
   gitStore.refreshLog(false)
 }
+
+// --- 変更ファイルのツリー表示（#747） ------------------------------------------
+// ツリーを組むのは `lib/changeTree.ts`。表示の切り替えはステージ済みと未ステージで 1 つを
+// 共有し、マシンローカルに覚える（履歴の表示 `LAST_LOG_VIEW_KEY` と同じ扱い。同期しない）。
+// 開閉の状態は覚えない（変更の顔ぶれは数分で入れ替わるので、覚えても次に開いたときには
+// 別のディレクトリになっている）。
+const CHANGES_VIEW_KEY = 'pike:git-changes-view'
+type ChangesView = 'tree' | 'flat'
+const changesView = ref<ChangesView>(loadJson<unknown>(CHANGES_VIEW_KEY, 'tree') === 'flat' ? 'flat' : 'tree')
+function toggleChangesView() {
+  changesView.value = changesView.value === 'tree' ? 'flat' : 'tree'
+  saveJson(CHANGES_VIEW_KEY, changesView.value)
+}
+
+type ChangesSection = 'staged' | 'unstaged'
+// 区画ごとに持つ。同じディレクトリがステージ済みと未ステージの両方に出るので、
+// 鍵をパスだけにすると片方を閉じたらもう片方も閉じる。
+const collapsedDirs = ref<Record<ChangesSection, Set<string>>>({ staged: new Set(), unstaged: new Set() })
+function toggleChangeDir(section: ChangesSection, path: string) {
+  const set = collapsedDirs.value[section]
+  if (set.has(path)) set.delete(path)
+  else set.add(path)
+}
+
+/** フラット表示も同じ行の形にそろえて、テンプレートを 1 つにする（名前はパス全体）。 */
+function changeRows(files: GitFileChange[], section: ChangesSection): ChangeTreeRow<GitFileChange>[] {
+  if (changesView.value === 'flat') return files.map((item) => ({ kind: 'file', name: item.path, item, depth: 0 }))
+  return flattenChangeTree(buildChangeTree(files), collapsedDirs.value[section])
+}
+const stagedRows = computed(() => changeRows(gitStore.status?.staged ?? [], 'staged'))
+const unstagedRows = computed(() => changeRows(gitStore.status?.unstaged ?? [], 'unstaged'))
+
+/** ツリーの字下げ。ファイルの行は開閉の三角のぶんの空きを持つので、段の幅だけずらす */
+const rowIndent = (depth: number) => ({ paddingLeft: `${depth * 12 + 4}px` })
 
 // Commit tree expansion
 const expandedCommits = ref<Set<string>>(new Set())
@@ -753,6 +801,14 @@ onUnmounted(() => {
           <span>{{ t('git.staged', { count: gitStore.status.staged.length }) }}</span>
           <span class="section-actions">
             <!-- 作業中の変更のタブ（#526）。未ステージの区画にも同じボタンがある。 -->
+            <button
+              class="section-action icon"
+              :title="changesView === 'tree' ? t('git.flatView') : t('git.treeView')"
+              @click="toggleChangesView"
+            >
+              <List v-if="changesView === 'tree'" :size="12" />
+              <ListTree v-else :size="12" />
+            </button>
             <button class="section-action icon" :title="t('git.openChangesTab')" @click="tabStore.addChangesTab()">
               <FileDiff :size="12" />
             </button>
@@ -761,19 +817,43 @@ onUnmounted(() => {
             </button>
           </span>
         </div>
-        <div
-          v-for="file in gitStore.status.staged"
-          :key="'s-' + file.path"
-          class="file-item"
-          :class="{ 'active-file': isActiveFile(file.path) }"
-          @click="openDiffTab(file, true)"
-          @contextmenu="onFileContext($event, { section: 'staged', file })"
-        >
-          <span class="row-icon row-icon-svg" v-html="fileIconSvg(file.path)"></span>
-          <span class="file-status" :style="{ color: gitStatusColor(file.status) }">{{ file.status }}</span>
-          <span class="file-path" :title="file.path">{{ file.path }}</span>
-          <button class="file-action" :title="t('git.unstage')" @click.stop="unstageFile(file)"><Minus :size="12" :stroke-width="2" /></button>
-        </div>
+        <template v-for="row in stagedRows" :key="row.kind === 'dir' ? 'sd-' + row.path : 's-' + row.item.path">
+          <!-- ディレクトリの行。操作は見出しの「すべてアンステージ」と同じ関数を配下のファイルに撃つ -->
+          <div
+            v-if="row.kind === 'dir'"
+            class="file-item dir-item"
+            :style="rowIndent(row.depth)"
+            :title="row.path"
+            @click="toggleChangeDir('staged', row.path)"
+          >
+            <span class="tree-chevron">
+              <ChevronRight v-if="collapsedDirs.staged.has(row.path)" :size="12" :stroke-width="2" />
+              <ChevronDown v-else :size="12" :stroke-width="2" />
+            </span>
+            <span class="row-icon tree-icon-folder">
+              <Folder v-if="collapsedDirs.staged.has(row.path)" :size="16" :stroke-width="1.5" />
+              <FolderOpen v-else :size="16" :stroke-width="1.5" />
+            </span>
+            <span class="file-path">{{ row.name }}</span>
+            <button class="file-action" :title="t('git.unstage')" @click.stop="gitStore.unstageFiles(row.files)">
+              <Minus :size="12" :stroke-width="2" />
+            </button>
+          </div>
+          <div
+            v-else
+            class="file-item"
+            :class="{ 'active-file': isActiveFile(row.item.path) }"
+            :style="changesView === 'tree' ? rowIndent(row.depth) : undefined"
+            @click="openDiffTab(row.item, true)"
+            @contextmenu="onFileContext($event, { section: 'staged', file: row.item })"
+          >
+            <span v-if="changesView === 'tree'" class="tree-chevron-space"></span>
+            <span class="row-icon row-icon-svg" v-html="fileIconSvg(row.item.path)"></span>
+            <span class="file-status" :style="{ color: gitStatusColor(row.item.status) }">{{ row.item.status }}</span>
+            <span class="file-path" :title="row.item.path">{{ row.name }}</span>
+            <button class="file-action" :title="t('git.unstage')" @click.stop="unstageFile(row.item)"><Minus :size="12" :stroke-width="2" /></button>
+          </div>
+        </template>
       </div>
 
       <!-- Unstaged -->
@@ -781,6 +861,14 @@ onUnmounted(() => {
         <div class="section-header">
           <span>{{ t('git.changes', { count: gitStore.status.unstaged.length }) }}</span>
           <span class="section-actions">
+            <button
+              class="section-action icon"
+              :title="changesView === 'tree' ? t('git.flatView') : t('git.treeView')"
+              @click="toggleChangesView"
+            >
+              <List v-if="changesView === 'tree'" :size="12" />
+              <ListTree v-else :size="12" />
+            </button>
             <button class="section-action icon" :title="t('git.openChangesTab')" @click="tabStore.addChangesTab()">
               <FileDiff :size="12" />
             </button>
@@ -789,20 +877,48 @@ onUnmounted(() => {
             </button>
           </span>
         </div>
-        <div
-          v-for="file in gitStore.status.unstaged"
-          :key="'u-' + file.path"
-          class="file-item"
-          :class="{ 'active-file': isActiveFile(file.path) }"
-          @click="openDiffTab(file, false)"
-          @contextmenu="onFileContext($event, { section: 'unstaged', file })"
-        >
-          <span class="row-icon row-icon-svg" v-html="fileIconSvg(file.path)"></span>
-          <span class="file-status" :style="{ color: gitStatusColor(file.status) }">{{ file.status }}</span>
-          <span class="file-path" :title="file.path">{{ file.path }}</span>
-          <button class="file-action discard" :title="t('git.discard')" @click.stop="discardFile(file)"><Undo2 :size="12" :stroke-width="2" /></button>
-          <button class="file-action" :title="t('git.stage')" @click.stop="gitStore.stageFiles([file.path])"><Plus :size="12" :stroke-width="2" /></button>
-        </div>
+        <template v-for="row in unstagedRows" :key="row.kind === 'dir' ? 'ud-' + row.path : 'u-' + row.item.path">
+          <!-- ディレクトリの行には破棄を置かない（配下をまとめて消す操作は、確認 1 回で済ませるには重い） -->
+          <div
+            v-if="row.kind === 'dir'"
+            class="file-item dir-item"
+            :style="rowIndent(row.depth)"
+            :title="row.path"
+            @click="toggleChangeDir('unstaged', row.path)"
+          >
+            <span class="tree-chevron">
+              <ChevronRight v-if="collapsedDirs.unstaged.has(row.path)" :size="12" :stroke-width="2" />
+              <ChevronDown v-else :size="12" :stroke-width="2" />
+            </span>
+            <span class="row-icon tree-icon-folder">
+              <Folder v-if="collapsedDirs.unstaged.has(row.path)" :size="16" :stroke-width="1.5" />
+              <FolderOpen v-else :size="16" :stroke-width="1.5" />
+            </span>
+            <span class="file-path">{{ row.name }}</span>
+            <button
+              class="file-action"
+              :title="t('git.stage')"
+              @click.stop="gitStore.stageFiles(row.files.map((f) => f.path))"
+            >
+              <Plus :size="12" :stroke-width="2" />
+            </button>
+          </div>
+          <div
+            v-else
+            class="file-item"
+            :class="{ 'active-file': isActiveFile(row.item.path) }"
+            :style="changesView === 'tree' ? rowIndent(row.depth) : undefined"
+            @click="openDiffTab(row.item, false)"
+            @contextmenu="onFileContext($event, { section: 'unstaged', file: row.item })"
+          >
+            <span v-if="changesView === 'tree'" class="tree-chevron-space"></span>
+            <span class="row-icon row-icon-svg" v-html="fileIconSvg(row.item.path)"></span>
+            <span class="file-status" :style="{ color: gitStatusColor(row.item.status) }">{{ row.item.status }}</span>
+            <span class="file-path" :title="row.item.path">{{ row.name }}</span>
+            <button class="file-action discard" :title="t('git.discard')" @click.stop="discardFile(row.item)"><Undo2 :size="12" :stroke-width="2" /></button>
+            <button class="file-action" :title="t('git.stage')" @click.stop="gitStore.stageFiles([row.item.path])"><Plus :size="12" :stroke-width="2" /></button>
+          </div>
+        </template>
       </div>
 
       <!-- No changes -->
@@ -1215,6 +1331,11 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-primary);
+}
+
+/* 変更ファイルのツリーのディレクトリの行（#747）。フォルダの色はファイルツリーと同じ accent。 */
+.tree-icon-folder {
+  color: var(--accent);
 }
 
 .file-path.conflict-path {

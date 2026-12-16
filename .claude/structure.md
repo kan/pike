@@ -331,6 +331,7 @@ pike/
 │   │   ├── ciActions.ts      # CI パネルから run の再実行と中止（確認 → CLI → 取り直し、#457）
 │   │   ├── ciConfigs.ts      # 監視の変更から、CI の設定の有無を聞き直すかを決める述語
 │   │   ├── commitPatch.ts    # コミット全体の差分をファイルごとの統合形式の行に落とす（#374）
+│   │   ├── changeTree.ts     # Git パネルの変更ファイルの一覧をディレクトリのツリーに組んで平らに落とす（#747）
 │   │   ├── gitErrors.ts      # git のエラー文からよくある原因を見分ける（#436。案内の文言は i18n）
 │   │   ├── fileLink.ts       # エディタの行を GitHub などで開く / リンクをコピーする段取り（未 push の確認込み、#540。URL は forge.ts）
 │   │   ├── forge.ts          # ホスティングサービスの表（URL の形・アイコン・issue パネルを持つか）と parseForge（#541）。origin の分解は gitRemote.ts

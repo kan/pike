@@ -883,6 +883,8 @@ export default {
   'git.aheadInfo': '{count} commit(s) ahead of remote',
   'git.behindInfo': '{count} commit(s) behind remote',
   'git.listView': 'List',
+  'git.treeView': 'View as Tree',
+  'git.flatView': 'View as List',
   'git.graphView': 'Graph',
   'git.graphResize': 'Drag to resize the graph (double-click to reset)',
   // Commit tab (#374)
