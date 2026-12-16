@@ -1034,6 +1034,12 @@ export default {
   'project.pinHeld': 'Pin (keep at the top and out of bulk release)',
   'project.unpinHeld': 'Unpin',
   'project.releaseIdle': 'Release idle projects',
+  'project.releaseOthers': 'Release all but current and pinned',
+  'project.releaseOthersConfirmRunning':
+    'Stop keeping these {count} projects and close their tabs? The {running} marked “running” will have their processes stopped.',
+  'project.releaseOthersRunning': '{name} (running)',
+  'project.releaseOthersNone':
+    'There are no projects to release. Projects with a tab that a `pike --wait` caller is waiting on are kept.',
   'project.releaseIdleChecking': 'Checking for running processes…',
   'project.releaseIdleConfirm': 'Stop keeping these {count} projects and close their tabs?',
   'project.releaseIdleNone':

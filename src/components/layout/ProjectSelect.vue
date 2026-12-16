@@ -243,6 +243,11 @@ function releaseIdle() {
   void projectStore.releaseIdleProjects()
 }
 
+function releaseOthers() {
+  closeMenu()
+  void projectStore.releaseOtherProjects()
+}
+
 function openSwitcher() {
   closeMenu()
   projectStore.toggleSwitcher()
@@ -419,16 +424,17 @@ onUnmounted(() => {
         <span>{{ t('project.openSwitcher') }}</span>
         <span class="ctx-key">{{ actionChord('projectSwitcher') }}</span>
       </button>
-      <!-- 一括解除（#741）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
-      <button
-        v-if="projectStore.idleReleaseCandidateIds.length > 0"
-        class="menu-item"
-        :disabled="projectStore.releasingIdle"
-        @click="releaseIdle"
-      >
-        <ListX :size="14" :stroke-width="2" />
-        <span>{{ t('project.releaseIdle') }}</span>
-      </button>
+      <!-- 一括解除（#741 / #753）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
+      <template v-if="projectStore.idleReleaseCandidateIds.length > 0">
+        <button class="menu-item" :disabled="projectStore.releasingBulk" @click="releaseIdle">
+          <ListX :size="14" :stroke-width="2" />
+          <span>{{ t('project.releaseIdle') }}</span>
+        </button>
+        <button class="menu-item" :disabled="projectStore.releasingBulk" @click="releaseOthers">
+          <ListX :size="14" :stroke-width="2" />
+          <span>{{ t('project.releaseOthers') }}</span>
+        </button>
+      </template>
     </div>
     <!--
       チラ見のポップアップ（#319）。中で `body` へ Teleport する（理由は部品の側）。

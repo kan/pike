@@ -1032,6 +1032,12 @@ export default {
   'project.pinHeld': 'ピン留めする（先頭に置き、まとめて外す対象から除く）',
   'project.unpinHeld': 'ピン留めを外す',
   'project.releaseIdle': '動いていないプロジェクトをまとめて外す',
+  'project.releaseOthers': '今見ているものとピン留め以外をまとめて外す',
+  'project.releaseOthersConfirmRunning':
+    '次の {count} 件のプロジェクトを保持から外し、タブを閉じますか？ 「実行中」の {running} 件は、動いているプロセスも終了します。',
+  'project.releaseOthersRunning': '{name}（実行中）',
+  'project.releaseOthersNone':
+    '外せるプロジェクトがありません。`pike --wait` の呼び出し元が閉じるのを待っているタブがあるプロジェクトは外しません。',
   'project.releaseIdleChecking': '動いているプロセスを確認しています…',
   'project.releaseIdleConfirm': '次の {count} 件のプロジェクトを保持から外し、タブを閉じますか？',
   'project.releaseIdleNone':
