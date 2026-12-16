@@ -255,15 +255,29 @@ fn is_safe_marker(marker: &str) -> bool {
 /// 「動いていない」と「判定できなかった」の区別が付かなくなる（#741）。
 const WSL_IDLE_EXIT: i32 = 3;
 
-/// WSL 側に、マーカーを持つプロセスがシェル自身より多く存在するか。
+/// マーカーを持つプロセスが 1 つも見つからなかったときの終了コード（#741）。シェル自身は
+/// 必ず持っているはずなので、`grep -z` が使えない（BusyBox など）か、読めなかったことを表す。
+const WSL_NO_SHELL_EXIT: i32 = 4;
+
+/// WSL 側のシェルが子プロセスを持っているか。
+///
+/// 1. `/proc/*/environ` からマーカーを持つプロセスを探す（environ は NUL 区切りなので
+///    `grep -z` で 1 エントリを完全一致させる）。シェル自身も必ず 1 つ数えられるので、
+///    2 つ以上なら子孫がいる
+/// 2. 1 つ（シェルだけ）なら、**そのシェルを親に持つプロセスがあるかも見る**（`status` の
+///    `PPid`。誰でも読める）。`sudo` のように root で動くものは environ を読めず、`sudo` が
+///    環境を消した子にはマーカーが無いので、1 だけでは「シェルだけ」に見える（#741 の
+///    一括解除が `sudo apt upgrade` を止めうる）
+/// 3. 1 つも見つからなければ判定できなかったことにする（`WSL_NO_SHELL_EXIT`）
 fn wsl_probe(distro: Option<&str>, marker: &str) -> BusyState {
     if !is_safe_marker(marker) {
         return BusyState::Unknown;
     }
-    // environ は NUL 区切りなので grep -z で 1 エントリを完全一致させる。
-    // シェル自身も必ず 1 つ数えられるため、2 つ以上なら子プロセスがいる。
     let script = format!(
-        "n=0; for p in /proc/[0-9]*; do grep -qz '^PIKE_PTY_ID={marker}$' \"$p/environ\" 2>/dev/null && n=$((n+1)); [ $n -gt 1 ] && exit 0; done; exit {WSL_IDLE_EXIT}"
+        "n=0; for p in /proc/[0-9]*; do grep -qz '^PIKE_PTY_ID={marker}$' \"$p/environ\" 2>/dev/null && {{ n=$((n+1)); sh=${{p#/proc/}}; }}; [ $n -gt 1 ] && exit 0; done; \
+         [ $n -eq 0 ] && exit {WSL_NO_SHELL_EXIT}; \
+         grep -qsx \"PPid:[[:space:]]*$sh\" /proc/[0-9]*/status && exit 0; \
+         exit {WSL_IDLE_EXIT}"
     );
 
     let mut cmd = crate::types::silent_command("wsl.exe");

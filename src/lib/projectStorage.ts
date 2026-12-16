@@ -24,6 +24,8 @@ export const PROJECT_KEY_PREFIX = {
 export const PROJECT_ID_LIST_KEY = {
   /** golangci-lint を有効にしたプロジェクト（`stores/diagnostics.ts`、#213）。 */
   golangci: 'pike:diagnostics-golangci',
+  /** 保持の一覧でピン留めしたプロジェクト（`stores/project.ts`、#741）。 */
+  heldPinned: 'pike:held-pinned',
 } as const
 
 /**

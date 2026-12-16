@@ -13,7 +13,8 @@
  *   同じ扱い（`pty_busy_states` の `unknown`。起動の途中で pty の id がまだ無いものも）
  *
  * 入力待ちのエージェントはプロセスが残っているので、動いている側に入る。タブを持たない
- * （復元待ちの）プロジェクトは外してよい。今見ているプロジェクトは呼び出し側が渡さない。
+ * （復元待ちの）プロジェクトは外してよい。今見ているプロジェクトとピン留めしたものは呼び出し側が
+ * 渡さない（`idleReleaseCandidateIds`）。
  */
 
 import { isProbeableTerminal, isUnsavedEditor, type Tab } from '../types/tab'

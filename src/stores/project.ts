@@ -20,10 +20,10 @@ import {
   relativeToBase,
   rootKey,
 } from '../lib/projectPaths'
-import { moveProjectStorage, PROJECT_KEY_PREFIX } from '../lib/projectStorage'
+import { moveProjectStorage, PROJECT_ID_LIST_KEY, PROJECT_KEY_PREFIX, replaceProjectId } from '../lib/projectStorage'
 import { moveByKey } from '../lib/reorder'
 import { menuActions } from '../lib/shortcuts'
-import { loadJson, pushRecent } from '../lib/storage'
+import { loadJson, pushRecent, saveJson } from '../lib/storage'
 import { stableKey } from '../lib/syncMerge'
 import {
   focusProjectWindow,
@@ -226,7 +226,8 @@ export const useProjectStore = defineStore('project', () => {
    *   1 枚ごとに `wsl.exe` を起こすので、開くたびに走らせると重い
    * - **判定には `ptyBusyStates` を使う**（`ptyIsBusy` ではない）。あちらは判定に失敗すると
    *   「動いていない」と答えるので、動いているプロセスを黙って終了させうる
-   * - **今見ているものは対象外**（✕ を出さないのと同じ理由。候補は `parkedProjects`）
+   * - **今見ているものとピン留めしたものは対象外**（前者は ✕ を出さないのと同じ理由。候補は
+   *   `idleReleaseCandidateIds`）
    * - 確認は 1 回で、外すものの一覧を見せる（1 件ずつ聞かない）
    * - **確認のあとにもう一度判定する**（下のコメント）。閉じるときの確認（未保存のエディタ）で
    *   断られたプロジェクトは保持に残す
@@ -237,7 +238,7 @@ export const useProjectStore = defineStore('project', () => {
     const status = useStatusMessageStore()
     try {
       status.show({ text: t('project.releaseIdleChecking'), variant: 'loading' })
-      const ids = await findReleasable(parkedProjectIds.value)
+      const ids = await findReleasable(idleReleaseCandidateIds.value)
       status.hide()
       if (ids.length === 0) {
         await infoDialog(t('project.releaseIdleNone'))
@@ -248,10 +249,10 @@ export const useProjectStore = defineStore('project', () => {
       // **確認のあいだに変わったものを判定し直す**（コマンドを打ち始めた・編集した・見せる
       // ものに変わった・手放した）。`closeProjectTabs` の確認（1 枚ずつの fail open の判定）に
       // 任せず、同じ厳しさでまとめて 1 回だけ問い合わせる。外せなくなったものは黙って残す。
-      const still = await findReleasable(ids.filter((id) => parkedProjectIds.value.includes(id)))
+      const still = await findReleasable(ids.filter((id) => idleReleaseCandidateIds.value.includes(id)))
       for (const id of still) {
-        // 1 件閉じるのを待つあいだにも切り替えられうるので、見せるものになったものは飛ばす。
-        if (!parkedProjectIds.value.includes(id)) continue
+        // 1 件閉じるのを待つあいだにも切り替えられうるので、見せるものになったもの（とピン留めしたもの）は飛ばす。
+        if (!idleReleaseCandidateIds.value.includes(id)) continue
         await closeAndForget(id, { confirmBusy: false })
       }
     } finally {
@@ -296,16 +297,58 @@ export const useProjectStore = defineStore('project', () => {
    * Rust へ伝わり、`last_project.txt` に並びのまま書かれるので、再起動しても保たれる。
    */
   function moveHeldProject(moved: string, target: string, side: 'top' | 'bottom') {
+    // ピン留めの内と外をまたぐ移動は受けない（表示ではピン留めが先頭に寄るので、またいでも
+    // 動いたように見えない）。プルダウンの側もドロップの印を出さない（`canMoveHeld`）。
+    if (!canMoveHeld(moved, target)) return
     const next = moveByKey(heldIds.value, (id) => id, moved, target, side)
     if (next !== heldIds.value) heldIds.value = next
   }
 
+  /** `moved` を `target` の隣へ動かせるか。ピン留めの内と外は分ける（#741）。 */
+  function canMoveHeld(moved: string, target: string): boolean {
+    return isPinnedHeld(moved) === isPinnedHeld(target)
+  }
+
+  /**
+   * 保持の一覧でピン留めしたプロジェクト（#741）。**ピン留めしたものはプルダウンの先頭に
+   * 並び、一括解除（`releaseIdleProjects`）の対象から外れる。** ✕ での 1 件ずつの解除は
+   * これまでどおりできる（明示的に押した操作なので止めない）。
+   *
+   * **マシンごとの localStorage に置き、ウィンドウをまたいで共有する**（プロジェクトの属性で、
+   * ウィンドウの状態ではない）。保持していないプロジェクトのピン留めも覚えておき、次に
+   * 保持したときに効く。鍵は `PROJECT_ID_LIST_KEY` の表から作る（id の付け替えで移すため）。
+   */
+  const pinnedHeldIds = ref<string[]>(loadPinnedHeld())
+
+  function loadPinnedHeld(): string[] {
+    const raw = loadJson<unknown>(PROJECT_ID_LIST_KEY.heldPinned, [])
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  }
+
+  function isPinnedHeld(id: string): boolean {
+    return pinnedHeldIds.value.includes(id)
+  }
+
+  function togglePinnedHeld(id: string) {
+    pinnedHeldIds.value = isPinnedHeld(id) ? pinnedHeldIds.value.filter((p) => p !== id) : [...pinnedHeldIds.value, id]
+    saveJson(PROJECT_ID_LIST_KEY.heldPinned, pinnedHeldIds.value)
+  }
+
+  // 他のウィンドウで付け外ししたら読み直す（`storage` は書いたウィンドウ以外にだけ届く）。
+  window.addEventListener('storage', (e) => {
+    if (e.key === PROJECT_ID_LIST_KEY.heldPinned) pinnedHeldIds.value = loadPinnedHeld()
+  })
+
   /**
    * このウィンドウが持っているプロジェクト（#264）。タブがあるものと、復元待ちのもの。
-   * 並びはタブを持ち始めた順 → 復元待ち。引けない id（削除済みなど）は落とす。
-   * 切替のプルダウンと Rust への通知が共有する。
+   * **ピン留めしたものが先頭**（#741）で、その内と外はそれぞれ `heldIds` の並び。引けない id
+   * （削除済みなど）は落とす。**表示用**で、Rust へ伝えて記録する並びは `heldIds` のまま
+   * （下の `projectSetParked` の watcher）。
    */
-  const heldProjects = computed<ProjectConfig[]>(() => heldIds.value.flatMap((id) => findProject(id) ?? []))
+  const heldProjects = computed<ProjectConfig[]>(() => {
+    const held = heldIds.value.flatMap((id) => findProject(id) ?? [])
+    return [...held.filter((p) => isPinnedHeld(p.id)), ...held.filter((p) => !isPinnedHeld(p.id))]
+  })
 
   /** 保持中（＝今は見せていない）プロジェクト。一覧とスイッチャーのバッジが使う。 */
   const parkedProjects = computed<ProjectConfig[]>(() =>
@@ -313,6 +356,9 @@ export const useProjectStore = defineStore('project', () => {
   )
 
   const parkedProjectIds = computed(() => parkedProjects.value.map((p) => p.id))
+
+  /** 一括解除の候補（今見ていない、ピン留めしていない保持中のもの。#741）。 */
+  const idleReleaseCandidateIds = computed(() => parkedProjectIds.value.filter((id) => !isPinnedHeld(id)))
 
   /**
    * Shell to route file I/O through — the project's, or this host's default when
@@ -1319,8 +1365,13 @@ export const useProjectStore = defineStore('project', () => {
   // たびに新しいウィンドウができ、同じリポジトリでエージェントが二重に動く。
   // 監視する値をそのまま使う（id は slug なので空白を含まない）。タブが動くたびに
   // `heldProjects` は新しい配列になるので、配列を直接 watch すると中身が同じでも発火する。
+  //
+  // **送る並びは `heldIds` のまま**（`heldProjects` の表示の並びではない。#741）。あちらは
+  // ピン留めを先頭に寄せているので、それを記録すると、再起動のあとにピン留めを外しても元の
+  // 位置へ戻らない。ピン留めはウィンドウをまたいで共有するので、付け外しのたびに他の
+  // ウィンドウの記録まで書き換わることにもなる。
   watch(
-    () => heldProjects.value.map((p) => p.id).join(' '),
+    () => heldIds.value.filter((id) => findProject(id)).join(' '),
     (key) => {
       // 復元待ちのぶんも含める。含めないと、`pike <そのパス>` が新しいウィンドウを開いて
       // しまい、このウィンドウが覚えている意味が無くなる。
@@ -1914,6 +1965,8 @@ export const useProjectStore = defineStore('project', () => {
     // 古い id を知らないウィンドウでは、新しい id のものが届いたのと同じに扱う。
     else applyExternalUpdate(config)
     useDiagnosticsStore().renameProject(oldId, config.id)
+    // 保存したぶんは `moveProjectStorage` が移すので、ここはこのウィンドウの写しだけを直す。
+    if (isPinnedHeld(oldId)) pinnedHeldIds.value = replaceProjectId(pinnedHeldIds.value, oldId, config.id)
   }
 
   /**
@@ -1994,6 +2047,10 @@ export const useProjectStore = defineStore('project', () => {
     parkedProjectIds,
     setHeldProjects,
     moveHeldProject,
+    canMoveHeld,
+    isPinnedHeld,
+    togglePinnedHeld,
+    idleReleaseCandidateIds,
     releaseIdleProjects,
     releasingIdle,
     releaseProject,

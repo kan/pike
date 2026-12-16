@@ -10,7 +10,7 @@
  * #264 のチップ列（タブバー左に保持中のぶんを横並び）の置き換え。あれは保持している数だけ
  * 横幅を取ってタブを圧迫していたので、常に 1 つのボタンに畳んでプルダウンへ移した。
  */
-import { ArrowRightFromLine, ChevronDown, FolderOpen, ListX, Terminal, X } from 'lucide-vue-next'
+import { ArrowRightFromLine, ChevronDown, FolderOpen, ListX, Pin, Terminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { openMoveProjectMenu } from '../../composables/useMoveProjectMenu'
@@ -193,7 +193,11 @@ const { dragId, startDrag, resetDrag } = useDragAndDrop()
 const drop = ref<{ id: string; side: 'top' | 'bottom' } | null>(null)
 
 function onDragOver(e: DragEvent, id: string) {
-  if (!dragId.value) return
+  // ピン留めの内と外をまたぐ移動は受けない（ストアの `canMoveHeld` と同じ述語で印も出さない）。
+  if (!dragId.value || !projectStore.canMoveHeld(dragId.value, id)) {
+    drop.value = null
+    return
+  }
   e.preventDefault()
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
   const side = sideOf(e)
@@ -203,9 +207,10 @@ function onDragOver(e: DragEvent, id: string) {
 
 function onDrop(id: string) {
   const moved = dragId.value
-  const side = drop.value?.side ?? 'top'
+  const side = drop.value?.side
   endDrag()
-  if (moved && moved !== id) projectStore.moveHeldProject(moved, id, side)
+  // 印が出ていない（受けない）ところに落としたときは何もしない。
+  if (moved && side && moved !== id) projectStore.moveHeldProject(moved, id, side)
 }
 
 function endDrag() {
@@ -333,6 +338,19 @@ onUnmounted(() => {
           <Terminal :size="12" :stroke-width="2" />
         </span>
         <!--
+          ピン留め（#741）。ピン留めした行は先頭に並び、一括解除の対象から外れる。
+          **ピン留めしたものは常に印を出し**、していない行はホバーしたときだけ出す（全行に
+          同じ印が並ぶと、どれがピン留めか読めない）。現在地の行にも出す。
+        -->
+        <button
+          class="row-pin"
+          :class="{ pinned: projectStore.isPinnedHeld(entry.id) }"
+          :title="projectStore.isPinnedHeld(entry.id) ? t('project.unpinHeld') : t('project.pinHeld')"
+          @click.stop="projectStore.togglePinnedHeld(entry.id)"
+        >
+          <Pin :size="12" :stroke-width="2" />
+        </button>
+        <!--
           別のウィンドウへ移す（#469）。**現在地の行にも出す**: 「このプロジェクトは
           あっちのウィンドウで」と思うのは、たいてい今見ているもの。
         -->
@@ -367,9 +385,9 @@ onUnmounted(() => {
         <span>{{ t('project.openSwitcher') }}</span>
         <span class="ctx-key">{{ actionChord('projectSwitcher') }}</span>
       </button>
-      <!-- 一括解除（#741）。外す候補（今見ていない保持中のもの）が無ければ出さない。 -->
+      <!-- 一括解除（#741）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
       <button
-        v-if="projectStore.parkedProjectIds.length > 0"
+        v-if="projectStore.idleReleaseCandidateIds.length > 0"
         class="menu-item"
         :disabled="projectStore.releasingIdle"
         @click="releaseIdle"
@@ -571,7 +589,8 @@ onUnmounted(() => {
 /* 押せる大きさを確保する（アイコン 12px のままだと当たり判定が小さい）。**行の右端に
    貼り付けない**: `.row-name` の `flex: 1` で右へ寄るので、行の padding のぶんだけ内側に入る。 */
 .row-close,
-.row-move {
+.row-move,
+.row-pin {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -586,7 +605,22 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+/* ピン留め（#741）。していない行では、その行を選んでいる（ホバー・キーボード）ときだけ出す。
+   `visibility` で隠すのは、出し入れで右の ✕ の位置が動かないようにするため。 */
+.row-pin:not(.pinned) {
+  visibility: hidden;
+}
+
+.menu-row.selected .row-pin {
+  visibility: visible;
+}
+
+.row-pin.pinned {
+  color: var(--accent);
+}
+
 /* 壊す操作ではないので、チラ見のアイコンと同じ控えめなホバーにする（✕ の赤と分ける）。 */
+.row-pin:hover,
 .row-move:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
