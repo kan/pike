@@ -35,9 +35,9 @@ const tabStore = useTabStore()
 // なったとき・CI のタブを切り替えたとき）。理由は `IssuesPanel.vue` の同じ watcher が正本。
 // 実行中の run があるあいだのポーリングは、ストアが自分で回す。
 watch(
-  [() => sidebar.activePanel, () => projectStore.currentProject?.id, () => ciStore.visible, () => ciStore.provider],
-  ([panel, , visible]) => {
-    if (panel === 'ci' && visible) void ciStore.ensureLoaded()
+  [() => sidebar.isVisible('ci'), () => projectStore.currentProject?.id, () => ciStore.visible, () => ciStore.provider],
+  ([shown, , visible]) => {
+    if (shown && visible) void ciStore.ensureLoaded()
   },
   { immediate: true },
 )

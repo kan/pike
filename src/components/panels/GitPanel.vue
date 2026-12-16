@@ -700,7 +700,7 @@ function looksBinary(content: string): boolean {
 }
 
 function refreshIfActive() {
-  if (sidebar.activePanel === 'git' && projectStore.currentProject) {
+  if (sidebar.isVisible('git') && projectStore.currentProject) {
     gitStore.refreshStatus()
     // 取得の範囲（一覧かグラフか）はストアが覚えているので、表示に合わせて渡す（#692）。
     // 渡さないと、グラフで開いたときに一覧の範囲の履歴が並ぶ。
@@ -709,7 +709,7 @@ function refreshIfActive() {
   }
 }
 
-watch(() => sidebar.activePanel, refreshIfActive)
+watch(() => sidebar.isVisible('git'), refreshIfActive)
 watch(
   () => projectStore.currentProject,
   () => {

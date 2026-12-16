@@ -37,16 +37,21 @@ const tabStore = useTabStore()
 // 他に誰も取りに行かず空のまま座る）。
 //
 // **`visible` もキーに入れる。** サイドバーのアイコンは隠れてもこのパネルは残る
-// （`activePanel` は localStorage に残るし、パレットからも開ける）ので、条件を見ずに
+// （開いているパネルは localStorage に残るし、パレットからも開ける）ので、条件を見ずに
 // 取ると **GitHub でないプロジェクトや `gh` の無い環境で `gh issue list` が走る**。
 // 検出は開いたあとに終わることもあるので、真になった時点でも取りに行く。
 //
 // **種類（issue / PR、#413）もキーに入れる。** 取得済みかどうかは種類ごとなので、初めて
 // PR へ切り替えたときはここが取りに行く。
 watch(
-  [() => sidebar.activePanel, () => projectStore.currentProject?.id, () => issuesStore.visible, () => issuesStore.kind],
-  ([panel, , visible]) => {
-    if (panel === 'issues' && visible) void issuesStore.ensureLoaded()
+  [
+    () => sidebar.isVisible('issues'),
+    () => projectStore.currentProject?.id,
+    () => issuesStore.visible,
+    () => issuesStore.kind,
+  ],
+  ([shown, , visible]) => {
+    if (shown && visible) void issuesStore.ensureLoaded()
   },
   { immediate: true },
 )

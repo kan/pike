@@ -424,8 +424,10 @@ onMounted(async () => {
 <template>
   <div class="app">
     <div class="app-main">
-      <SideBar v-if="!globalMode" />
+      <SideBar v-if="!globalMode" side="left" />
       <TabPane />
+      <!-- 右のサイドバー（#749）。パネルを 1 つも割り振っていなければ何も描かない。 -->
+      <SideBar v-if="!globalMode" side="right" />
     </div>
     <StatusBar />
     <!-- Global mode keeps the switcher: Ctrl+Shift+P opens the picked project

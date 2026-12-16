@@ -2,6 +2,7 @@ import { computed, onMounted, onScopeDispose, onUnmounted, type Ref, ref, watch 
 import { useI18n } from '../i18n'
 import { overlayOpen } from '../lib/overlay'
 import { type BrowserBounds, browserClose, browserPlace } from '../lib/tauri'
+import { useSidebarStore } from '../stores/sidebar'
 import { useTabStore } from '../stores/tabs'
 import { type BrowserHandlers, browserRouter } from './useBrowserRouter'
 
@@ -219,6 +220,11 @@ export function useChildWebview(opts: ChildWebviewOptions) {
   }
 
   watch(shown, (v) => (v ? scheduleSync() : void sync()))
+
+  // 左のサイドバーの開閉と幅（#749）。左右のパネルが同時に動いて作業領域の幅が変わらない
+  // とき（パネルを左から右へ移したとき）は、枠は x だけずれて ResizeObserver が発火しない。
+  const sidebar = useSidebarStore()
+  watch(() => [sidebar.open.left, sidebar.widths.left], scheduleSync)
 
   /** 持つ子 webview を差し替え、位置合わせの記録も一緒に戻す。 */
   function resetView(next: string, nextState: 'none' | 'ready', visible: boolean) {

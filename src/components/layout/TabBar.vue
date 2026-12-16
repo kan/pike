@@ -721,11 +721,14 @@ onUnmounted(() => {
 
       **左のバーにしか出さない**（#308）。ウィンドウに 1 つの概念なので、分割して 2 つ
       並ぶと「どちらのプロジェクトか」を聞かれているように見える。
+
+      **見るのは左のサイドバーだけ**（#749）。プロジェクトの帯は左のサイドバーにしか無いので、
+      右のパネルだけを開いているあいだも、ここに出す。
     -->
     <ProjectSelect
-      v-if="!sidebar.isPanelOpen && pane === 'left'"
+      v-if="!sidebar.open.left && pane === 'left'"
       class="tabbar-project"
-      :style="{ width: sidebar.panelWidth + 'px' }"
+      :style="{ width: sidebar.widths.left + 'px' }"
     />
 
     <!--

@@ -192,7 +192,7 @@ backend の推測、色とアイコンは未設定。
   - 例外は `EditorTab` のディレクトリ用の 2 択（`alreadyChose`）だけ。あそこは「ディレクトリを開く」と「プロジェクトとして開く」を並べた直後なので、聞き直すと同じことを 2 回聞くことになる。**この経路だけが `transient-roots` に先回りで記録する**
   - 登録は `registerTransientProject`（ProjectPanel の一時バー）。id は変わる（上の `newProjectId`）が、`projectAddOpen` が `window_projects` を張り直すので、focus も CLI ルーティングも繋がったまま
 - **同一ウィンドウでのプロジェクト切り替えは、パネルの状態を明示的に捨てる**（`switchProject`）。プロジェクト単位のキャッシュを持つストアは `search` / `diagnostics` / `tasks` の 3 つで、どれも取得が重いので**切り替え時は捨てるだけ**にして、次に見た人が読み直す。ファイルツリー・git・docker は自分でプロジェクト id を watch する側なので、ここには出てこない
-  - **捨てるだけでは「開きっぱなしのパネル」が直らない**: パネルは `activePanel` が変わったときにしか読み直さないので、開いたまま切り替えると空のまま座り続ける。**パネル側の watcher のキーにプロジェクト id も入れる**（TasksPanel、DiagnosticsPanel）。入れないと、tasks は前のプロジェクトの一覧を出し続け、そこから実行すると**前のプロジェクトのディレクトリでコマンドが走る**（`group.cwd` が前のもののため）。QuickOpen の `>` モードも同じ一覧を読む
+  - **捨てるだけでは「開きっぱなしのパネル」が直らない**: パネルは見えているか（`sidebar.isVisible`）が変わったときにしか読み直さないので、開いたまま切り替えると空のまま座り続ける。**パネル側の watcher のキーにプロジェクト id も入れる**（TasksPanel、DiagnosticsPanel）。入れないと、tasks は前のプロジェクトの一覧を出し続け、そこから実行すると**前のプロジェクトのディレクトリでコマンドが走る**（`group.cwd` が前のもののため）。QuickOpen の `>` モードも同じ一覧を読む
   - **git の status は切り替え時に 1 回取る**（`startPolling`）。10 秒ポーリングに任せると、StatusBar がその間だけ前のプロジェクトのブランチと ahead/behind を出す。worktree 一覧と usage は元から startPolling の中で 1 回取っている
 
 ## セッション永続化

@@ -457,9 +457,9 @@ watch(
   () => fileTreeStore.initTree(),
 )
 watch(
-  () => sidebar.activePanel,
-  (panel) => {
-    if (panel === 'files' && projectStore.currentProject) {
+  () => sidebar.isVisible('files'),
+  (shown) => {
+    if (shown && projectStore.currentProject) {
       fileTreeStore.ensureInit()
     }
   },
@@ -473,7 +473,7 @@ watch(
 // 描かれず、選択もスクロールも見えない（VSCode の `explorer.autoReveal` と同じ挙動に
 // 揃える）。既に開いていればディスクは読まない。
 watch(activeFilePath, () => {
-  if (sidebar.activePanel !== 'files') return
+  if (!sidebar.isVisible('files')) return
   void revealActiveFile()
 })
 
@@ -506,11 +506,17 @@ async function takePendingReveal(): Promise<boolean> {
   return true
 }
 
-// **`pendingReveal` を watch しない。** パネルは `v-else-if` で排他にマウントされるので、
-// 頼む側（別のパネル）が描かれているあいだ、このコンポーネントは存在しない。消化する場所は
-// マウント直後の 1 つで足りる。
+// 消化する場所は 2 つ。頼まれた時点でパネルが無ければマウント直後に、**もう開いていれば
+// watch で**受ける（#749。左右のサイドバーに分けると、頼む側の検索パネルとこのパネルが
+// 同時に開いていられる）。どちらも `takePendingReveal` が null に戻すので、二重には動かない。
+watch(
+  () => fileTreeStore.pendingReveal,
+  (path) => {
+    if (path && sidebar.isVisible('files') && projectStore.currentProject) void takePendingReveal()
+  },
+)
 onMounted(async () => {
-  if (sidebar.activePanel === 'files' && projectStore.currentProject) {
+  if (sidebar.isVisible('files') && projectStore.currentProject) {
     fileTreeStore.ensureInit()
     if (await takePendingReveal()) return
     if (activeFilePath.value) {

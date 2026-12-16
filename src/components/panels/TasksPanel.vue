@@ -17,10 +17,10 @@ const projectStore = useProjectStore()
 // store — with the panel already open, nothing else would ask for the new
 // project's tasks and it would sit empty.
 watch(
-  [() => sidebar.activePanel, () => projectStore.currentProject?.id],
-  ([panel, id]) => {
+  [() => sidebar.isVisible('tasks'), () => projectStore.currentProject?.id],
+  ([shown, id]) => {
     if (id) taskStore.loadCollapsed(id)
-    if (panel === 'tasks' && taskStore.taskGroups.length === 0) {
+    if (shown && taskStore.taskGroups.length === 0) {
       taskStore.refresh()
     }
   },
