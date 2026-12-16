@@ -2102,6 +2102,7 @@ pub fn run() {
             project::project_add_open,
             project::project_set_parked,
             project::project_window_list,
+            project::project_held_elsewhere,
             project::project_take_moved,
             project::transient::project_transient_create,
             project::transient::project_transient_get,

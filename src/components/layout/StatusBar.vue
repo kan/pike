@@ -526,7 +526,15 @@ onUnmounted(() => {
           :stroke-width="2"
           :class="{ 'spin-icon': statusMessageStore.variant === 'loading' }"
         />
-        <span>{{ statusMessageStore.text }}</span>
+        <span class="status-message-text">{{ statusMessageStore.text }}</span>
+        <button
+          v-if="statusMessageStore.action"
+          type="button"
+          class="status-message-action"
+          @click="statusMessageStore.runAction()"
+        >
+          {{ statusMessageStore.action.label }}
+        </button>
       </div>
     </Transition>
 
@@ -945,6 +953,30 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 480px;
+}
+
+/* 文は縮んで省略される側（ボタンを枠の外へ押し出さないため。#752）。 */
+.status-message-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 通知に添えたボタン（#752 の「元に戻す」）。文が長くても押せるよう縮めない。 */
+.status-message-action {
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-message-action:hover {
+  background: var(--tab-hover-bg);
 }
 
 .status-message.variant-success {

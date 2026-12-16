@@ -18,7 +18,7 @@ import { useProjectAccent } from '../../composables/useProjectAccent'
 import type { TerminalPeekHandle } from '../../composables/useTerminalPeek'
 import { useI18n } from '../../i18n'
 import { useOverlay } from '../../lib/overlay'
-import { fuzzyMatch } from '../../lib/paths'
+import { fuzzyMatch, relativeTime } from '../../lib/paths'
 import { sideOf } from '../../lib/reorder'
 import { actionChord } from '../../lib/shortcuts'
 import { useProjectStore } from '../../stores/project'
@@ -63,6 +63,24 @@ const awaitingIds = computed(
 const barStyle = computed(() =>
   accent.bg.value ? { '--project-bar-bg': accent.bg.value, '--project-bar-fg': accent.fg.value } : {},
 )
+
+/**
+ * 行に出す「最後に離れた時刻」（#754。「3 時間前」）。今見ている行と、記録の無い行には出さない。
+ *
+ * **開いたときに 1 回だけ読む**（`open` を依存にする）。時刻は localStorage にあって反応しないうえ、
+ * 「今」に対する相対なので、開いているあいだ数え直す必要も無い。並べ替えには使わない（#741 で
+ * 自動の並べ替えは入れないと決めた）。
+ */
+const leftLabels = computed(() => {
+  const labels = new Map<string, string>()
+  if (!open.value) return labels
+  for (const p of projectStore.heldProjects) {
+    if (p.id === projectStore.currentProject?.id) continue
+    const at = projectStore.leftAt(p.id)
+    if (at !== null) labels.set(p.id, relativeTime(at))
+  }
+  return labels
+})
 
 // --- キーワードでの絞り込みとキーボードでの選択（#741） ---
 
@@ -243,6 +261,11 @@ function releaseIdle() {
   void projectStore.releaseIdleProjects()
 }
 
+function releaseOthers() {
+  closeMenu()
+  void projectStore.releaseOtherProjects()
+}
+
 function openSwitcher() {
   closeMenu()
   projectStore.toggleSwitcher()
@@ -356,6 +379,9 @@ onUnmounted(() => {
         <ProjectIcon :icon="entry.icon" />
         <ColorDot :color="entry.color" />
         <span class="row-name">{{ entry.name }}</span>
+        <span v-if="leftLabels.has(entry.id)" class="row-left-at" :title="t('project.leftAt')">
+          {{ leftLabels.get(entry.id) }}
+        </span>
         <span v-if="awaitingIds.has(entry.id)" class="awaiting-dot" :title="t('agent.awaitingProject')" />
         <!--
           ターミナルのチラ見（#319）。**アイコンだけをホバー対象にする**: 行全体だと、
@@ -419,16 +445,17 @@ onUnmounted(() => {
         <span>{{ t('project.openSwitcher') }}</span>
         <span class="ctx-key">{{ actionChord('projectSwitcher') }}</span>
       </button>
-      <!-- 一括解除（#741）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
-      <button
-        v-if="projectStore.idleReleaseCandidateIds.length > 0"
-        class="menu-item"
-        :disabled="projectStore.releasingIdle"
-        @click="releaseIdle"
-      >
-        <ListX :size="14" :stroke-width="2" />
-        <span>{{ t('project.releaseIdle') }}</span>
-      </button>
+      <!-- 一括解除（#741 / #753）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
+      <template v-if="projectStore.idleReleaseCandidateIds.length > 0">
+        <button class="menu-item" :disabled="projectStore.releasingBulk" @click="releaseIdle">
+          <ListX :size="14" :stroke-width="2" />
+          <span>{{ t('project.releaseIdle') }}</span>
+        </button>
+        <button class="menu-item" :disabled="projectStore.releasingBulk" @click="releaseOthers">
+          <ListX :size="14" :stroke-width="2" />
+          <span>{{ t('project.releaseOthers') }}</span>
+        </button>
+      </template>
     </div>
     <!--
       チラ見のポップアップ（#319）。中で `body` へ Teleport する（理由は部品の側）。
@@ -648,6 +675,14 @@ onUnmounted(() => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 最後に離れた時刻（#754）。名前より控えめに、縮めない（名前のほうを省略する）。 */
+.row-left-at {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
   white-space: nowrap;
 }
 
