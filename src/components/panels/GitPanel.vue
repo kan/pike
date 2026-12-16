@@ -35,6 +35,7 @@ import {
   gitCreateBranch,
   gitDiff,
   gitDiffCommit,
+  gitDiffRange,
   gitShowFile,
   gitShowFileBase64,
   gitShowFiles,
@@ -216,10 +217,14 @@ function toggleChangesView() {
   saveJson(CHANGES_VIEW_KEY, changesView.value)
 }
 
-type ChangesSection = 'staged' | 'unstaged'
+type ChangesSection = 'staged' | 'unstaged' | 'unpushed'
 // 区画ごとに持つ。同じディレクトリがステージ済みと未ステージの両方に出るので、
 // 鍵をパスだけにすると片方を閉じたらもう片方も閉じる。
-const collapsedDirs = ref<Record<ChangesSection, Set<string>>>({ staged: new Set(), unstaged: new Set() })
+const collapsedDirs = ref<Record<ChangesSection, Set<string>>>({
+  staged: new Set(),
+  unstaged: new Set(),
+  unpushed: new Set(),
+})
 function toggleChangeDir(section: ChangesSection, path: string) {
   const set = collapsedDirs.value[section]
   if (set.has(path)) set.delete(path)
@@ -233,6 +238,7 @@ function changeRows(files: GitFileChange[], section: ChangesSection): ChangeTree
 }
 const stagedRows = computed(() => changeRows(gitStore.status?.staged ?? [], 'staged'))
 const unstagedRows = computed(() => changeRows(gitStore.status?.unstaged ?? [], 'unstaged'))
+const unpushedRows = computed(() => changeRows(gitStore.unpushed?.files ?? [], 'unpushed'))
 
 /** ツリーの字下げ。ファイルの行は開閉の三角のぶんの空きを持つので、段の幅だけずらす */
 const rowIndent = (depth: number) => ({ paddingLeft: `${depth * 12 + 4}px` })
@@ -313,6 +319,28 @@ async function openCommitDiffTab(hash: string, path: string) {
   const root = projectStore.activeRoot
   const diff = await gitDiffCommit(root, project.shell, hash, path)
   tabStore.addDiffTab({ filePath: path, root, diff, commitHash: hash })
+}
+
+/**
+ * 未 push の区画（#758）の行から、分岐点 → 取った時点の HEAD の差分を開く。範囲はストアが
+ * 取ったときのものをそのまま使う（開いたあとに HEAD が動いても、タブの中身は変えない）。
+ * **root も範囲を取ったときのもの**（`activeRoot` を読み直すと、別の worktree に sha を撃ちうる）。
+ */
+async function openUnpushedDiffTab(file: GitFileChange) {
+  const project = projectStore.currentProject
+  const range = gitStore.unpushed
+  if (!project || !range) return
+  const root = range.root
+  const origPath = file.origPath ?? null
+  const diff = await gitDiffRange(root, project.shell, range.mergeBase, range.head, file.path, origPath)
+  tabStore.addDiffTab({
+    filePath: file.path,
+    root,
+    diff,
+    commitHash: range.head,
+    baseRev: range.mergeBase,
+    origPath: file.origPath,
+  })
 }
 
 /**
@@ -490,7 +518,7 @@ function ctxOpenOnRemote() {
  * 判別共用体なら narrowing で `hash` が必ず取れるので、どこでも `section` だけを見れば済む。
  */
 type FileCtx =
-  | { section: 'staged' | 'unstaged' | 'conflict'; file: GitFileChange }
+  | { section: 'staged' | 'unstaged' | 'conflict' | 'unpushed'; file: GitFileChange }
   | { section: 'commit'; file: GitFileChange; hash: string }
 const fileCtx = ref<FileCtx | null>(null)
 // 右クリックメニューは 2 つとも `useOverlay` に登録する（開いているあいだブラウザのタブと
@@ -539,6 +567,7 @@ async function ctxOpenDiff() {
   const ctx = takeFileCtx()
   if (!ctx) return
   if (ctx.section === 'commit') await openCommitDiffTab(ctx.hash, ctx.file.path)
+  else if (ctx.section === 'unpushed') await openUnpushedDiffTab(ctx.file)
   else await openDiffTab(ctx.file, ctx.section === 'staged')
 }
 
@@ -921,6 +950,59 @@ onUnmounted(() => {
         </template>
       </div>
 
+      <!-- 未 push のコミットで変わったファイル（#758）。比べる先が無いか、先行していなければ出さない。 -->
+      <div v-if="gitStore.unpushed" class="file-section">
+        <div class="section-header">
+          <span :title="t('git.unpushedHint', { base: gitStore.unpushed.base })">
+            {{ t('git.unpushed', { base: gitStore.unpushed.base, count: gitStore.unpushed.files.length }) }}
+          </span>
+          <span class="section-actions">
+            <button
+              class="section-action icon"
+              :title="changesView === 'tree' ? t('git.flatView') : t('git.treeView')"
+              @click="toggleChangesView"
+            >
+              <List v-if="changesView === 'tree'" :size="12" />
+              <ListTree v-else :size="12" />
+            </button>
+          </span>
+        </div>
+        <template v-for="row in unpushedRows" :key="row.kind === 'dir' ? 'pd-' + row.path : 'p-' + row.item.path">
+          <div
+            v-if="row.kind === 'dir'"
+            class="file-item dir-item"
+            :style="rowIndent(row.depth)"
+            :title="row.path"
+            @click="toggleChangeDir('unpushed', row.path)"
+          >
+            <span class="tree-chevron">
+              <ChevronRight v-if="collapsedDirs.unpushed.has(row.path)" :size="12" :stroke-width="2" />
+              <ChevronDown v-else :size="12" :stroke-width="2" />
+            </span>
+            <span class="row-icon tree-icon-folder">
+              <Folder v-if="collapsedDirs.unpushed.has(row.path)" :size="16" :stroke-width="1.5" />
+              <FolderOpen v-else :size="16" :stroke-width="1.5" />
+            </span>
+            <span class="file-path">{{ row.name }}</span>
+          </div>
+          <div
+            v-else
+            class="file-item"
+            :class="{ 'active-file': isActiveFile(row.item.path) }"
+            :style="changesView === 'tree' ? rowIndent(row.depth) : undefined"
+            @click="openUnpushedDiffTab(row.item)"
+            @contextmenu="onFileContext($event, { section: 'unpushed', file: row.item })"
+          >
+            <span v-if="changesView === 'tree'" class="tree-chevron-space"></span>
+            <span class="row-icon row-icon-svg" v-html="fileIconSvg(row.item.path)"></span>
+            <span class="file-status" :style="{ color: gitStatusColor(row.item.status) }">{{ row.item.status }}</span>
+            <span class="file-path" :title="row.item.origPath ? `${row.item.origPath} → ${row.item.path}` : row.item.path">
+              {{ row.name }}
+            </span>
+          </div>
+        </template>
+      </div>
+
       <!-- No changes -->
       <div v-if="!gitStore.status.staged.length && !gitStore.status.unstaged.length && !gitStore.status.conflicted.length" class="empty">
         {{ t('git.noChanges') }}
@@ -1123,9 +1205,12 @@ onUnmounted(() => {
         <!-- コンフリクト中のパスに `git diff` を撃つと combined diff が返り、diff タブの
              パーサが読めない。解消はエディタでやるものなので、開く先はファイルだけにする。 -->
         <button v-if="fileCtx.section !== 'conflict'" @click="ctxOpenDiff">{{ t('git.openDiff') }}</button>
-        <button @click="ctxOpenFile">{{ t('git.openFile') }}</button>
-        <!-- index を動かす操作。コミット配下の行では成立しないので、この節ごと出さない。 -->
-        <template v-if="fileCtx.section !== 'commit'">
+        <!-- 未 push の区画の「開く」は作業ツリーのファイル。消したファイルには開く先が無い。 -->
+        <button v-if="!(fileCtx.section === 'unpushed' && fileCtx.file.status === 'D')" @click="ctxOpenFile">
+          {{ t('git.openFile') }}
+        </button>
+        <!-- index を動かす操作。コミットの行（コミット配下と未 push の区画）では成立しないので、この節ごと出さない。 -->
+        <template v-if="fileCtx.section !== 'commit' && fileCtx.section !== 'unpushed'">
           <div class="ctx-separator" />
           <button v-if="fileCtx.section === 'conflict'" @click="ctxResolve">{{ t('git.resolve') }}</button>
           <button v-else-if="fileCtx.section === 'staged'" @click="ctxUnstage">{{ t('git.unstage') }}</button>

@@ -2246,6 +2246,8 @@ pub fn run() {
             git::blame::git_blame,
             git::file_link::git_file_link_info,
             git::git_diff_commit,
+            git::git_unpushed_files,
+            git::git_diff_range,
             git::git_commit_patch,
             git::git_working_patch,
             git::git_diff_lines,

@@ -8,6 +8,17 @@ export interface GitFileChange {
   origPath?: string
 }
 
+/** まだ push していないコミットで変わったファイル（#758。Rust の `git::UnpushedFiles`）。 */
+export interface UnpushedFiles {
+  /** 比べた先（`origin/main` など）。上流が無ければ `origin/HEAD` の指す先。 */
+  base: string
+  /** 比べた先と HEAD の分岐点（diff タブの変更前の側）。 */
+  mergeBase: string
+  /** 取った時点の HEAD（diff タブの変更後の側）。 */
+  head: string
+  files: GitFileChange[]
+}
+
 export interface GitStatusResult {
   branch: string
   /** Current HEAD commit oid, or "(initial)" before the first commit. */

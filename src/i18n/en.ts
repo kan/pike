@@ -758,6 +758,9 @@ export default {
   'git.noCommits': 'No commits',
   'git.staged': 'Staged ({count})',
   'git.changes': 'Changes ({count})',
+  'git.unpushed': 'Unpushed ({base}) ({count})',
+  'git.unpushedHint':
+    'Files changed by commits not yet pushed: the diff from the merge base with {base} to HEAD (compared with {base} as of the last fetch)',
   'git.conflicts': 'Conflicts ({count})',
   'git.conflictCount': '{count} conflict(s)',
   'git.conflictTake': 'Take {label}',

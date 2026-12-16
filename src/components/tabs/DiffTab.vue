@@ -13,7 +13,7 @@ import { previewKindOf } from '../../lib/fileType'
 import { matchChord } from '../../lib/keys'
 import { openPathInTab } from '../../lib/openFile'
 import { repoPath } from '../../lib/paths'
-import { gitDiff, gitDiffCommit } from '../../lib/tauri'
+import { gitDiff, gitDiffCommit, gitDiffRange } from '../../lib/tauri'
 import { useProjectStore } from '../../stores/project'
 import { useSettingsStore } from '../../stores/settings'
 import { useStatusMessageStore } from '../../stores/statusMessage'
@@ -646,7 +646,9 @@ async function refetch(ignoreSpace: boolean): Promise<void> {
   // **基準はこのタブの root**（#321）。`activeRoot` を読むと、worktree で開いたタブが
   // main の差分に黙って差し替わる（`App.vue` の照合と対で、両方が同じ root を見る）。
   const diff = t.commitHash
-    ? await gitDiffCommit(t.root, project.shell, t.commitHash, t.filePath, ignoreSpace)
+    ? t.baseRev
+      ? await gitDiffRange(t.root, project.shell, t.baseRev, t.commitHash, t.filePath, t.origPath ?? null, ignoreSpace)
+      : await gitDiffCommit(t.root, project.shell, t.commitHash, t.filePath, ignoreSpace)
     : await gitDiff(
         t.root,
         project.shell,

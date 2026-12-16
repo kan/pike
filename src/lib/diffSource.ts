@@ -3,7 +3,8 @@
  * `loadNewSide`）とプレビュー比較（`DiffPreview.vue`）が同じ規則で取り寄せる。
  *
  * **規則は出どころで決まる。** 作業ツリーの差分は index → 作業ツリー、ステージ済みは
- * HEAD → index、コミットは親（`<hash>^`）→ そのコミット。**基準はタブの root**（#321。
+ * HEAD → index、コミットは親（`<hash>^`）→ そのコミット、未 push の範囲（#758）は
+ * `baseRev` → `commitHash`。**基準はタブの root**（#321。
  * `activeRoot` を引き直さない）。
  */
 import type { DiffTab, ShellType } from '../types/tab'
@@ -35,7 +36,7 @@ export function diffSides(tab: DiffTab): [DiffSource | null, DiffSource | null] 
   const header = parseFileHeader(tab.diff)
   const oldPath = parseRename(tab.diff)?.from ?? tab.origPath ?? tab.filePath
   const before: DiffSource = tab.commitHash
-    ? { rev: `${tab.commitHash}^`, path: oldPath, blob: header.oldBlob }
+    ? { rev: tab.baseRev ?? `${tab.commitHash}^`, path: oldPath, blob: header.oldBlob }
     : tab.staged
       ? { rev: 'HEAD', path: oldPath, blob: header.oldBlob }
       : // 作業ツリーの差分は index との比較。index は新しい名前で持っている。

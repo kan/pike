@@ -23,6 +23,7 @@ import {
   gitSshAdd,
   gitStage,
   gitStatus,
+  gitUnpushedFiles,
   gitUnstage,
 } from '../lib/tauri'
 import { windowFocused } from '../lib/window'
@@ -34,6 +35,7 @@ import type {
   GitStatusResult,
   PullOption,
   PushOption,
+  UnpushedFiles,
 } from '../types/git'
 import { chainOnSuccess, type ShellType } from '../types/tab'
 import { useProjectStore } from './project'
@@ -301,9 +303,11 @@ export const useGitStore = defineStore('git', () => {
     if (!project) return
     if (showProgress) refreshing.value = true
     const minDelay = showProgress ? new Promise((r) => setTimeout(r, 300)) : null
+    const root = getRoot()
     try {
-      const [s] = await Promise.all([gitStatus(getRoot(), project.shell), minDelay])
+      const [s] = await Promise.all([gitStatus(root, project.shell), minDelay])
       status.value = s
+      void refreshUnpushed(s, root, project.shell)
       clearTransientError()
       // 止まっていた操作が終わったら、それを報せていた失敗も下ろす（#436）。ターミナルで
       // `git merge --abort` した場合など、Pike の操作を通らない終わり方がある。
@@ -326,6 +330,8 @@ export const useGitStore = defineStore('git', () => {
       if (!repo) {
         isRepo.value = false
         status.value = null
+        unpushedRaw.value = null
+        unpushedKey = ''
         clearError()
       } else {
         isRepo.value = true
@@ -339,6 +345,42 @@ export const useGitStore = defineStore('git', () => {
     } finally {
       refreshing.value = false
     }
+  }
+
+  // --- 未 push のコミットで変わったファイル（#758） -----------------------------------
+  // 比べる先（上流か `origin/HEAD`）と範囲の決め方は Rust の `git_unpushed_files` の doc。
+  /**
+   * Git パネルの未 push の区画。null なら区画を出さない（比べる先が無い・先行していない）。
+   * **取った root を一緒に持ち、今の root と違えば出さない。** プロジェクトや worktree を
+   * 切り替えた直後は取り直しが返るまで（WSL では数秒）前のリポジトリの一覧が残り、その sha で
+   * 差分を開くと別のリポジトリに撃つことになる。差分を開く側もこの `root` を使う。
+   */
+  const unpushedRaw = ref<(UnpushedFiles & { root: string }) | null>(null)
+  const unpushed = computed(() => (unpushedRaw.value?.root === getRoot() ? unpushedRaw.value : null))
+  /**
+   * **取り直すのは中身が変わりうるときだけ。** 10 秒ごとの `git status` のたびに取ると、WSL では
+   * `wsl.exe` が 4 本ずつ立つ。HEAD・ブランチ・上流との差のどれかが動いたときと、fetch のあと
+   * （上流の無いブランチが比べる `origin/HEAD` は ahead / behind に出ない）に取り直す。
+   */
+  let unpushedKey = ''
+  let unpushedSeq = 0
+  async function refreshUnpushed(s: GitStatusResult, root: string, shell: ShellType) {
+    const key = [root, s.branch, s.head, s.hasUpstream, s.ahead, s.behind].join('\n')
+    if (key === unpushedKey) return
+    unpushedKey = key
+    const seq = ++unpushedSeq
+    let result: UnpushedFiles | null = null
+    // 上流があって先行していなければ、聞くまでもなく空（区画を出さない）。
+    if (s.head !== '(initial)' && !(s.hasUpstream && s.ahead === 0)) {
+      try {
+        result = await gitUnpushedFiles(root, shell)
+      } catch {
+        // 失敗は覚えない（次のポーリングで取り直す）。区画は出さない。
+        if (seq === unpushedSeq) unpushedKey = ''
+      }
+    }
+    if (seq !== unpushedSeq) return
+    unpushedRaw.value = result && result.files.length > 0 ? { ...result, root } : null
   }
 
   // Coalescing wrapper: keeps at most one in-flight + one pending refresh.
@@ -700,6 +742,13 @@ export const useGitStore = defineStore('git', () => {
   function runFetch(root: string, shell: ShellType, options?: FetchOption[]): Promise<GitNetworkResult> {
     const run = fetchQueue.then(() => gitFetch(root, shell, options))
     fetchQueue = run.catch(() => {})
+    // 取れたら未 push の区画を次の `git status` で取り直す（`unpushedKey` の doc）。
+    void run.then(
+      (r) => {
+        if (!r.error) unpushedKey = ''
+      },
+      () => {},
+    )
     return run
   }
 
@@ -997,6 +1046,7 @@ export const useGitStore = defineStore('git', () => {
 
   return {
     status,
+    unpushed,
     logEntries,
     branches,
     remoteBranches,
