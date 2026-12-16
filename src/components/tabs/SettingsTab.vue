@@ -1212,6 +1212,13 @@ const PREVIEW_LINES = [
             <SettingToggle v-model="settings.desktopNotify" :options="ON_OFF" />
           </SettingItem>
         </SettingGroup>
+
+        <!-- セッションの一覧（サイドバーのパネルと詳細のタブ。#748）。 -->
+        <SettingGroup title-key="settings.groupLiveSessions">
+          <SettingItem label-key="settings.liveSessionsDimStale" hint-key="settings.liveSessionsDimStaleHint">
+            <SettingToggle v-model="settings.liveSessionsDimStale" :options="ON_OFF" />
+          </SettingItem>
+        </SettingGroup>
       </SettingSection>
 
       <!-- Editor -->

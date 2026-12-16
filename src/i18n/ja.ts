@@ -382,6 +382,7 @@ export default {
   'settings.groupShell': 'シェル',
   'settings.groupLaunch': '起動',
   'settings.groupIntegration': '連携と知らせ',
+  'settings.groupLiveSessions': 'セッションの一覧',
   'settings.groupSave': '保存',
   'settings.groupOpenFile': 'ファイルを開く',
   'settings.groupDiffPreview': 'diff とプレビュー',
@@ -526,6 +527,9 @@ export default {
   'settings.desktopNotify': 'デスクトップ通知',
   'settings.desktopNotifyHint':
     '上の知らせをデスクトップ通知でも出します。通知をクリックすると、そのタブのウィンドウが前に出ます（Windows のみ）。',
+  'settings.liveSessionsDimStale': '2 時間変化の無いセッションを薄く出す',
+  'settings.liveSessionsDimStaleHint':
+    'セッションの一覧で、状態が 2 時間変わっていないセッションを薄く出し、アイドルのものには雪の結晶の印を付けます。閉じ忘れたセッションを見つけやすくなります。',
   'agentNotice.waiting': '{agent} が入力を待っています',
   'agentNotice.idle': '{agent} が待機したままです',
   'agentNotice.done': '{agent} のターンが完了しました',
@@ -1207,6 +1211,9 @@ export default {
   'shortcuts.quickOpen': 'コマンドパレット',
   'shortcuts.projectSwitcher': 'プロジェクト切替',
   'shortcuts.previousProject': '前のプロジェクトへ戻る',
+  'shortcuts.nextLiveSession': '次のエージェントのセッションへ移る',
+  'shortcuts.prevLiveSession': '前のエージェントのセッションへ移る',
+  'shortcuts.nextWaitingSession': '次の返答待ちのセッションへ移る',
   'shortcuts.keyboardShortcuts': 'キーボードショートカット',
   'shortcuts.settings': '設定',
   'shortcuts.manual': 'ユーザーマニュアル',
@@ -1461,6 +1468,17 @@ export default {
   'liveSessions.confirmResumeRecent':
     'このプロジェクトに新しいターミナルを開き、{agent} で「{name}」を再開しますか？\n\nまだどこかで動いている場合は、同じ会話を 2 か所で開くことになります。',
   'liveSessions.startedAt': '{when} 起動',
+  'liveSessions.viewStatus': '状態ごと',
+  'liveSessions.viewProject': 'プロジェクトごと',
+  'liveSessions.other': 'その他',
+  'liveSessions.otherHint': '登録済みのプロジェクトの外のセッション',
+  'liveSessions.stale': '2 時間以上変化がありません',
+  'liveSessions.hideStale': '2 時間変化の無いアイドルのセッションを隠す',
+  'liveSessions.hideStaleCount': '2 時間変化の無いアイドルのセッションを {count} 件隠しています',
+  'liveSessions.launchIn': '{name} でエージェントを起動',
+  'liveSessions.noLaunchers': 'このシェルで使えるエージェントが見つかりません',
+  'liveSessions.noSessions': '動いているエージェントのセッションはありません。',
+  'liveSessions.noWaiting': '返答待ちのセッションはありません。',
 
   // エージェント状態パネル (#226)
   'agentStatus.title': 'エージェント状態',

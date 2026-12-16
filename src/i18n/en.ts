@@ -381,6 +381,7 @@ export default {
   'settings.groupShell': 'Shells',
   'settings.groupLaunch': 'Launchers',
   'settings.groupIntegration': 'Integration & alerts',
+  'settings.groupLiveSessions': 'Session list',
   'settings.groupSave': 'Saving',
   'settings.groupOpenFile': 'Opening files',
   'settings.groupDiffPreview': 'Diff & preview',
@@ -526,6 +527,9 @@ export default {
   'settings.desktopNotify': 'Desktop notifications',
   'settings.desktopNotifyHint':
     'Also shows the notice above as a desktop notification. Clicking it brings that tab’s window to the front (Windows only).',
+  'settings.liveSessionsDimStale': 'Dim sessions that have not changed for 2 hours',
+  'settings.liveSessionsDimStaleHint':
+    'In the session list, sessions whose state has not changed for 2 hours are dimmed, and idle ones get a snowflake mark. Helps you find sessions you forgot to close.',
   'agentNotice.waiting': '{agent} is waiting for input',
   'agentNotice.idle': '{agent} is still idle',
   'agentNotice.done': '{agent} finished its turn',
@@ -1208,6 +1212,9 @@ export default {
   'shortcuts.quickOpen': 'Command Palette',
   'shortcuts.projectSwitcher': 'Project Switcher',
   'shortcuts.previousProject': 'Go to Previous Project',
+  'shortcuts.nextLiveSession': 'Go to Next Agent Session',
+  'shortcuts.prevLiveSession': 'Go to Previous Agent Session',
+  'shortcuts.nextWaitingSession': 'Go to Next Session Waiting for Reply',
   'shortcuts.keyboardShortcuts': 'Keyboard Shortcuts',
   'shortcuts.settings': 'Settings',
   'shortcuts.manual': 'User manual',
@@ -1467,6 +1474,17 @@ export default {
   'liveSessions.confirmResumeRecent':
     'Open a new terminal in this project and resume "{name}" there with {agent}?\n\nIf it is still running somewhere, the same conversation will be open in two places.',
   'liveSessions.startedAt': 'started {when}',
+  'liveSessions.viewStatus': 'Group by state',
+  'liveSessions.viewProject': 'Group by project',
+  'liveSessions.other': 'Other',
+  'liveSessions.otherHint': 'Sessions outside registered projects',
+  'liveSessions.stale': 'No change for over 2 hours',
+  'liveSessions.hideStale': 'Hide idle sessions with no change for 2 hours',
+  'liveSessions.hideStaleCount': 'Hiding {count} idle sessions with no change for 2 hours',
+  'liveSessions.launchIn': 'Start an agent in {name}',
+  'liveSessions.noLaunchers': 'No agents found for this shell',
+  'liveSessions.noSessions': 'No agent sessions are running.',
+  'liveSessions.noWaiting': 'No session is waiting for a reply.',
 
   // Agent status panel (#226)
   'agentStatus.title': 'Agent Status',

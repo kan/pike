@@ -98,6 +98,9 @@ macOS だけの割り当てもあります。**`⇧⌘]` / `⇧⌘[`**（次 / �
 | マニュアル | `F1` | `F1` |
 | プロジェクトスイッチャー | `Ctrl+Shift+P` | `⇧⌘P` |
 | 前のプロジェクトへ戻る | `Ctrl+Alt+P` | `⌥⌘P` |
+| 次のエージェントのセッションへ | `Ctrl+Alt+PageDown` | `⌥⌘]` |
+| 前のエージェントのセッションへ | `Ctrl+Alt+PageUp` | `⌥⌘[` |
+| 次の返答待ちのセッションへ | `Ctrl+Alt+W` | `⌥⌘W` |
 | コマンドパレット | `Ctrl+P` | `⌘P` |
 | ディレクトリを開く | `Ctrl+O` | `⌘O` |
 | 新しいファイル | `Ctrl+N` | `⌘N` |
@@ -128,6 +131,9 @@ macOS だけの割り当てもあります。**`⇧⌘]` / `⇧⌘[`**（次 / �
 | マニュアル | `F1` | `F1` |
 | プロジェクトスイッチャー | `Ctrl+Shift+P` | `⇧⌘P` |
 | 前のプロジェクトへ戻る | `Ctrl+Alt+P` | `⌥⌘P` |
+| 次のエージェントのセッションへ | `Ctrl+Alt+PageDown` | `⌥⌘]` |
+| 前のエージェントのセッションへ | `Ctrl+Alt+PageUp` | `⌥⌘[` |
+| 次の返答待ちのセッションへ | `Ctrl+Alt+W` | `⌥⌘W` |
 | コマンドパレット（Go to File） | `Ctrl+Shift+N` | `⇧⌘O` |
 | ディレクトリを開く | `Ctrl+O` | `⌘O` |
 | 新しいファイル | `Ctrl+N` | `⌘N` |
@@ -273,7 +279,7 @@ macOS では `Ctrl` + 英字と数字を**すべて**シェルへ渡します（
 >
 > 上の表以外に、CodeMirror の標準キーバインドがそのまま使えます（`Ctrl+G` で行ジャンプ、`Ctrl+Shift+K` で行削除、`Ctrl+Alt+↑/↓` でカーソル追加など）。
 >
-> ターミナルにフォーカスがあるあいだ、`Ctrl` + 英字と `F1` はシェルへ届き、Pike 側では動きません（`Ctrl+K` で行末まで削除、`Ctrl+P` / `Ctrl+N` で履歴をたどる、など）。例外はタブの出し入れと文字の大きさ、検索で、`Ctrl+F`（検索。シェルの「1 文字進む」には届きません）・`Ctrl+W` / `Ctrl+F4`（閉じる）・`Ctrl+T` と `Ctrl+Shift+` \`（新規ターミナル）・`Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+PageUp` / `Ctrl+PageDown`（切替）・`Ctrl+=` / `Ctrl++` / `Ctrl+-` / `Ctrl+0`（文字の大きさ）・`Ctrl+Alt+P`（前のプロジェクトへ戻る）は Pike が処理します。IDEA 互換のプリセットでは、この例外も切り替わったキー（`Ctrl+F4`・`Alt+F12`・`Alt+←→`）になり、`Ctrl+W` と `Ctrl+T` はシェルへ渡ります。
+> ターミナルにフォーカスがあるあいだ、`Ctrl` + 英字と `F1` はシェルへ届き、Pike 側では動きません（`Ctrl+K` で行末まで削除、`Ctrl+P` / `Ctrl+N` で履歴をたどる、など）。例外はタブの出し入れと文字の大きさ、検索で、`Ctrl+F`（検索。シェルの「1 文字進む」には届きません）・`Ctrl+W` / `Ctrl+F4`（閉じる）・`Ctrl+T` と `Ctrl+Shift+` \`（新規ターミナル）・`Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+PageUp` / `Ctrl+PageDown`（切替）・`Ctrl+=` / `Ctrl++` / `Ctrl+-` / `Ctrl+0`（文字の大きさ）・`Ctrl+Alt+P`（前のプロジェクトへ戻る）・`Ctrl+Alt+PageDown` / `Ctrl+Alt+PageUp` / `Ctrl+Alt+W`（エージェントのセッションへ移る）は Pike が処理します。IDEA 互換のプリセットでは、この例外も切り替わったキー（`Ctrl+F4`・`Alt+F12`・`Alt+←→`）になり、`Ctrl+W` と `Ctrl+T` はシェルへ渡ります。
 >
 > ただし `Ctrl+W` と `Ctrl+F` は、vim や lazygit のような全画面のアプリが動いているあいだはシェルへ渡します（vim のウィンドウ操作が `Ctrl+W` で始まり、vim や less の `Ctrl+F` が 1 画面進むため）。そのあいだタブを閉じるにはタブの ✕ を押してください。
 >
