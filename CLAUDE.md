@@ -87,8 +87,7 @@ macOS はローカルのシェルで開発できるところまで対応する�
                │ Tauri IPC (invoke / events)
 ┌──────────────▼──────────────────────────────────────────┐
 │  Rust バックエンド                                        │
-│  pty_manager   git_manager   fs_watcher   search         │
-│  project_store docker_client                             │
+│  pty   git   watcher   search   project   docker         │
 └──────────────┬──────────────────────────────────────────┘
                │ wsl.exe spawn / ホストのシェル / bollard / git CLI / notify
 ┌──────────────▼──────────────────────────────────────────┐
@@ -272,12 +271,13 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## Tauri IPC 規約
 
-コマンド名は `snake_case`、フロントからは `invoke('command_name', { ...args })` で呼ぶ。
+コマンド名は `snake_case`。フロントからは `src/lib/tauri.ts` の型付きラッパーを通して呼ぶ（ほかのファイルから直接 invoke しない。`frontend.md`）。
 
 ```typescript
-// フロント側の呼び出し例
-import { invoke } from '@tauri-apps/api/core'
-const result = await invoke<PtyOutput>('pty_write', { id: termId, data: input })
+// src/lib/tauri.ts のラッパーの例
+export async function ptyWrite(id: string, data: string): Promise<void> {
+  return invoke('pty_write', { id, data })
+}
 ```
 
 ```rust
@@ -291,7 +291,7 @@ async fn pty_write(id: String, data: String, state: State<'_, PtyState>) -> Resu
 ストリーミングデータ（PTY stdout、Docker logs）は `emit` イベントで Rust → フロントに push する：
 
 ```rust
-app_handle.emit("pty_output", PtyOutputPayload { id, data }).unwrap();
+let _ = app.emit("pty_output", PtyOutputPayload { id, data });
 ```
 
 ---
