@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changes
+
+- 依存ライブラリを更新した（semver）
+
 ## [0.80.0] - 2026-12-16
 
 ### Features
