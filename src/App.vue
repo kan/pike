@@ -369,7 +369,11 @@ onMounted(async () => {
   // 開いているウィンドウの記録（`last_project.txt`）はここで触らない（#264）。あれは
   // 生きているウィンドウからの全量書き直しなので、まだ生きているこのウィンドウを
   // 消してもらうことはできない。実際の削除は Rust の `Destroyed` が行う。
-  window.addEventListener('beforeunload', () => projectStore.saveSessionNow())
+  // 閉じるときは、見せていたプロジェクトから「離れた」ことも記録する（#754）。
+  window.addEventListener('beforeunload', () => {
+    projectStore.markCurrentLeft()
+    void projectStore.saveSessionNow()
+  })
 
   // Main window: close-to-tray (#161). Main hides instead of closing and Pike
   // stays resident in the tray. Keep polling alive so the tray usage tooltip
@@ -394,7 +398,10 @@ onMounted(async () => {
     // closeToTray off with other windows open: main only hides (#202), so it
     // keeps nothing but its session checkpoint — no tray hint, since the setting
     // says Pike is not living in the tray.
-    getCurrentWindow().listen('main-window-hidden', () => projectStore.saveSessionNow())
+    getCurrentWindow().listen('main-window-hidden', () => {
+      projectStore.markCurrentLeft()
+      void projectStore.saveSessionNow()
+    })
     // closeToTray off and main is the last window: closing it quits Pike and
     // kills every window's PTYs, so Rust hands the decision here first (#178).
     // トレイの「終了」は Rust が数えた件数を載せてくる（ウィンドウの close は載せない）。

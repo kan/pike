@@ -1726,7 +1726,10 @@ export const useProjectStore = defineStore('project', () => {
 
     project.lastOpened = new Date().toISOString()
     currentProject.value = project
-    if (leavingId && leavingId !== id) previousProjectId.value = leavingId
+    if (leavingId && leavingId !== id) {
+      previousProjectId.value = leavingId
+      markLeft(leavingId)
+    }
 
     // A transient project (#230) has no file to update and must stay out of the
     // open list, or the throwaway directory would reopen on the next plain launch.
@@ -2181,6 +2184,37 @@ export const useProjectStore = defineStore('project', () => {
   const previousProjectId = ref<string | null>(null)
 
   /**
+   * そのプロジェクトから最後に離れた時刻（#754。プルダウンの「3 時間前」）。**離れた時刻**を
+   * 使うのは、開いた時刻（`lastOpened`）だと長く作業してから離れても古い時刻になるため。
+   *
+   * 書くのは 2 か所: `switchProject` が切り替えを終えたところ（`previousProjectId` と同じ）と、
+   * ウィンドウを閉じるとき（`markCurrentLeft`。終了も含む）。**別のウィンドウへ移したときは
+   * 書かない**（移動先で見せ続けている）。トレイへ畳んだときも書かない（作業を続けている扱い）。
+   * **マシンごとの localStorage に置く**（再起動しても残り、ウィンドウをまたいで共有する）。
+   * 鍵は `PROJECT_KEY_PREFIX.leftAt` から作る（id の付け替えで移すため）。読むのは表示のときだけで、
+   * 反応する値として持たない（プルダウンは開くたびに読み直す）。
+   */
+  function markLeft(id: string) {
+    try {
+      localStorage.setItem(PROJECT_KEY_PREFIX.leftAt + id, String(Date.now()))
+    } catch {
+      // 見た目の情報なので、書けなくても切り替えは止めない。
+    }
+  }
+
+  /** ウィンドウを閉じるとき、見せていたプロジェクトから離れたことを記録する（一時プロジェクトは除く）。 */
+  function markCurrentLeft() {
+    const id = currentProject.value?.id
+    if (id && !isTransient.value) markLeft(id)
+  }
+
+  /** `markLeft` で記録した時刻（エポックミリ秒）。記録が無ければ null。 */
+  function leftAt(id: string): number | null {
+    const value = Number(localStorage.getItem(PROJECT_KEY_PREFIX.leftAt + id))
+    return Number.isFinite(value) && value > 0 ? value : null
+  }
+
+  /**
    * 前のプロジェクトへ戻る。戻る先が無い（まだ切り替えていない・削除した）ときは偽を返す。
    * 保持から外したものでも、登録が残っていれば開き直す（直前に見ていたことに変わりはない）。
    * 開くのは一覧から選んだのと同じ `openProject` で、root が無ければ取得を案内する。
@@ -2281,6 +2315,8 @@ export const useProjectStore = defineStore('project', () => {
     removeProject,
     toggleSwitcher,
     openPreviousProject,
+    leftAt,
+    markCurrentLeft,
     toggleQuickOpen,
   }
 })

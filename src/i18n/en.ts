@@ -1022,6 +1022,7 @@ export default {
   'project.released': 'Stopped keeping {name}',
   'project.releasedMany': 'Stopped keeping {count} projects',
   'project.undoRelease': 'Undo',
+  'project.leftAt': 'When you last left this project',
   'project.parkedHint':
     'This window is keeping this project’s tabs (terminal processes are still running). Switching back shows them as they were.',
   'project.release': 'Close the tabs and stop the processes',

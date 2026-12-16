@@ -1020,6 +1020,7 @@ export default {
   'project.released': '{name} を保持から外しました',
   'project.releasedMany': '{count} 件のプロジェクトを保持から外しました',
   'project.undoRelease': '元に戻す',
+  'project.leftAt': 'このプロジェクトから最後に離れた時刻',
   'project.parkedHint':
     'このウィンドウがこのプロジェクトのタブを保持しています（ターミナルのプロセスも動いたままです）。切り替えるとそのまま戻ります。',
   'project.release': 'タブを閉じてプロセスを終了する',

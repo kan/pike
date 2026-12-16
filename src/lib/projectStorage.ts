@@ -18,6 +18,8 @@ export const PROJECT_KEY_PREFIX = {
   splitRatio: 'pike:split-ratio:',
   /** DB ビューワの保存した接続（`stores/db.ts`、#632。パスワードは持たない）。 */
   dbConnections: 'pike:db-connections:',
+  /** そのプロジェクトから最後に離れた時刻（エポックミリ秒。`stores/project.ts`、#754）。 */
+  leftAt: 'pike:left-at:',
 } as const
 
 /** 値が id の配列の項目。 */
