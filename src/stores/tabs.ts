@@ -34,7 +34,7 @@ import type {
   TabOwner,
   TerminalTab,
 } from '../types/tab'
-import { canReorderTabs, findDbTab, isSingletonTab, isUnsavedEditor, PANES } from '../types/tab'
+import { canReorderTabs, findDbTab, isProbeableTerminal, isSingletonTab, isUnsavedEditor, PANES } from '../types/tab'
 
 let counter = 0
 
@@ -390,9 +390,7 @@ export const useTabStore = defineStore('tabs', () => {
    * "not busy" so a broken check never blocks closing (see `pty_is_busy`).
    */
   async function busyTerminals(list: Tab[]): Promise<TerminalTab[]> {
-    const candidates = list.filter(
-      (t): t is TerminalTab & { ptyId: string } => t.kind === 'terminal' && !!t.ptyId && t.exitCode == null,
-    )
+    const candidates = list.filter(isProbeableTerminal)
     const flags = await Promise.all(candidates.map((t) => ptyIsBusy(t.ptyId).catch(() => false)))
     return candidates.filter((_, i) => flags[i])
   }
@@ -1220,8 +1218,12 @@ export const useTabStore = defineStore('tabs', () => {
    *
    * 戻り値は「全部閉じたか」。確認（未保存のエディタ・実行中のターミナル）で断られた
    * ことを、呼び出し側が結果を数え直して推測しなくて済むようにするため。
+   *
+   * `confirmBusy: false` は、呼び出し側が直前に判定を済ませているとき用（#741 の一括解除。
+   * あちらは判定できなかったものまで外すので、ここの fail open の判定より厳しい）。
+   * 1 枚ずつの `ptyIsBusy` をもう一度走らせない。
    */
-  async function closeTabs(ids: string[]): Promise<boolean> {
+  async function closeTabs(ids: string[], opts?: { confirmBusy?: boolean }): Promise<boolean> {
     const toClose = tabs.value.filter((t) => ids.includes(t.id))
     if (toClose.length === 0) return true
 
@@ -1236,7 +1238,7 @@ export const useTabStore = defineStore('tabs', () => {
     }
 
     // Same for terminals still running a command (#178)
-    if (!(await confirmBusyTerminals(toClose))) return false
+    if (opts?.confirmBusy !== false && !(await confirmBusyTerminals(toClose))) return false
 
     // Kill PTY sessions before removing tabs to prevent wsl.exe process leaks
     const ptyKills = toClose
@@ -1352,10 +1354,10 @@ export const useTabStore = defineStore('tabs', () => {
   }
 
   /** あるプロジェクトのタブを丸ごと閉じる（パークの解放。プロジェクト一覧から呼ぶ）。 */
-  async function closeProjectTabs(projectId: string): Promise<boolean> {
+  async function closeProjectTabs(projectId: string, opts?: { confirmBusy?: boolean }): Promise<boolean> {
     // 固定タブも含める。残すとそのプロジェクトのプロセスが動いたままになる。
     const ids = tabs.value.filter((t) => t.projectId === projectId).map((t) => t.id)
-    const closed = await closeTabs(ids)
+    const closed = await closeTabs(ids, opts)
     if (closed) activeByProject.delete(projectId)
     return closed
   }

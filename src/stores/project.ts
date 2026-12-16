@@ -7,6 +7,7 @@ import { locale, t } from '../i18n'
 import { restoreCommandFor } from '../lib/agents'
 import { normalizeRemoteUrl } from '../lib/gitRemote'
 import { HOST_PLATFORMS, hostDefaultShell, isHostPlatform, isMacHost } from '../lib/host'
+import { type BusyState, editorPathsToCheck, ptyIdsToProbe, releasableProjectIds } from '../lib/idleRelease'
 import { openablePathForShell, stripTrailingSep } from '../lib/paths'
 import { portableBase } from '../lib/portable'
 import {
@@ -19,9 +20,10 @@ import {
   relativeToBase,
   rootKey,
 } from '../lib/projectPaths'
-import { moveProjectStorage, PROJECT_KEY_PREFIX } from '../lib/projectStorage'
+import { moveProjectStorage, PROJECT_ID_LIST_KEY, PROJECT_KEY_PREFIX, replaceProjectId } from '../lib/projectStorage'
+import { moveByKey } from '../lib/reorder'
 import { menuActions } from '../lib/shortcuts'
-import { loadJson, pushRecent } from '../lib/storage'
+import { loadJson, pushRecent, saveJson } from '../lib/storage'
 import { stableKey } from '../lib/syncMerge'
 import {
   focusProjectWindow,
@@ -46,8 +48,10 @@ import {
   projectTransientDrop,
   projectTransientGet,
   projectUpdate,
+  ptyBusyStates,
   ptyResume,
   type WindowSession,
+  waitPathsWaiting,
   windowRestore,
 } from '../lib/tauri'
 import { exportTerminalScreen } from '../lib/terminalHandoff'
@@ -193,31 +197,158 @@ export const useProjectStore = defineStore('project', () => {
    * 嘘になる。その場合は覚えているのをやめるだけ。
    */
   async function releaseProject(id: string): Promise<void> {
-    const tabStore = useTabStore()
-    if (tabStore.hasTabsFor(id)) {
+    if (useTabStore().hasTabsFor(id)) {
       const name = findProject(id)?.name ?? id
       if (!(await confirmDialog(t('project.confirmRelease', { name })))) return
-      if (!(await tabStore.closeProjectTabs(id))) return
     }
-    forgetHeld(id)
+    await closeAndForget(id)
   }
 
   /**
-   * 復元した保持一覧を入れる（#264）。今見せているものを先頭に、記録の順で続ける。
+   * タブを閉じて保持から外す（1 件ずつの解除と一括解除の共有部）。タブを閉じるのを断られたら
+   * 保持に残す。`confirmBusy` は `closeProjectTabs` へそのまま渡す。
+   */
+  async function closeAndForget(id: string, opts?: { confirmBusy?: boolean }): Promise<boolean> {
+    const tabStore = useTabStore()
+    if (tabStore.hasTabsFor(id) && !(await tabStore.closeProjectTabs(id, opts))) return false
+    forgetHeld(id)
+    return true
+  }
+
+  /** 一括解除（`releaseIdleProjects`）が走っているあいだ。二重に起こさない。 */
+  const releasingIdle = ref(false)
+
+  /**
+   * プロセスの動いていない保持中のプロジェクトをまとめて外す（#741）。外すかの判定は
+   * `lib/idleRelease.ts` の `releasableProjectIds` が正本で、ここは材料を集めて 1 回だけ聞く。
    *
-   * 先頭に置くのは**並びのため**で、載せる仕事ではない（現在地は上の watch が入れる）。
+   * - **判定はこの操作のときだけ行う**（プルダウンを開くたびにはしない）。WSL のターミナルは
+   *   1 枚ごとに `wsl.exe` を起こすので、開くたびに走らせると重い
+   * - **判定には `ptyBusyStates` を使う**（`ptyIsBusy` ではない）。あちらは判定に失敗すると
+   *   「動いていない」と答えるので、動いているプロセスを黙って終了させうる
+   * - **今見ているものとピン留めしたものは対象外**（前者は ✕ を出さないのと同じ理由。候補は
+   *   `idleReleaseCandidateIds`）
+   * - 確認は 1 回で、外すものの一覧を見せる（1 件ずつ聞かない）
+   * - **確認のあとにもう一度判定する**（下のコメント）。閉じるときの確認（未保存のエディタ）で
+   *   断られたプロジェクトは保持に残す
+   */
+  async function releaseIdleProjects(): Promise<void> {
+    if (releasingIdle.value) return
+    releasingIdle.value = true
+    const status = useStatusMessageStore()
+    try {
+      status.show({ text: t('project.releaseIdleChecking'), variant: 'loading' })
+      const ids = await findReleasable(idleReleaseCandidateIds.value)
+      status.hide()
+      if (ids.length === 0) {
+        await infoDialog(t('project.releaseIdleNone'))
+        return
+      }
+      const names = ids.map((id) => findProject(id)?.name ?? id)
+      if (!(await confirmDialog(t('project.releaseIdleConfirm', { count: ids.length }), names.join('\n')))) return
+      // **確認のあいだに変わったものを判定し直す**（コマンドを打ち始めた・編集した・見せる
+      // ものに変わった・手放した）。`closeProjectTabs` の確認（1 枚ずつの fail open の判定）に
+      // 任せず、同じ厳しさでまとめて 1 回だけ問い合わせる。外せなくなったものは黙って残す。
+      const still = await findReleasable(ids.filter((id) => idleReleaseCandidateIds.value.includes(id)))
+      for (const id of still) {
+        // 1 件閉じるのを待つあいだにも切り替えられうるので、見せるものになったもの（とピン留めしたもの）は飛ばす。
+        if (!idleReleaseCandidateIds.value.includes(id)) continue
+        await closeAndForget(id, { confirmBusy: false })
+      }
+    } finally {
+      releasingIdle.value = false
+    }
+  }
+
+  /**
+   * `ids` のうち外してよいもの（判定は `releasableProjectIds`）。ターミナルの状態と `--wait` の
+   * 待ちは、全部のプロジェクトのぶんを 1 回ずつ並べて問い合わせる。
+   */
+  async function findReleasable(ids: string[]): Promise<string[]> {
+    const tabStore = useTabStore()
+    const projects = ids.map((id) => ({ id, tabs: tabStore.tabsOfProject(id) }))
+    const allTabs = projects.flatMap((p) => p.tabs)
+    const ptyIds = ptyIdsToProbe(allTabs)
+    const paths = editorPathsToCheck(allTabs)
+    const [states, waiting] = await Promise.all([
+      ptyIds.length > 0 ? ptyBusyStates(ptyIds).catch(() => null) : Promise.resolve([]),
+      paths.length > 0 ? waitPathsWaiting(paths).catch(() => null) : Promise.resolve([]),
+    ])
+    // 問い合わせごと失敗したら、どのターミナルも判定できなかったものとして扱う（外さない）。
+    const ptyStates = new Map<string, BusyState>(states ? ptyIds.map((id, i) => [id, states[i] ?? 'unknown']) : [])
+    return releasableProjectIds({ projects, waitingPaths: waiting ? new Set(waiting) : null, ptyStates })
+  }
+
+  /**
+   * 復元した保持一覧を入れる（#264）。**記録の並びのまま入れる**（#741）。記録には今見せて
+   * いるものもその位置で入っている。
+   *
+   * 入っていなければ先頭に置く（#741 より前の形式の記録）。先頭に置くのは**並びのため**で、
+   * 載せる仕事ではない（現在地は上の watch が入れる）。
    */
   function setHeldProjects(ids: string[]) {
     const current = currentProject.value?.id
-    heldIds.value = [...new Set([...(current ? [current] : []), ...ids])]
+    const list = [...new Set(ids)]
+    heldIds.value = current && !list.includes(current) ? [current, ...list] : list
   }
 
   /**
-   * このウィンドウが持っているプロジェクト（#264）。タブがあるものと、復元待ちのもの。
-   * 並びはタブを持ち始めた順 → 復元待ち。引けない id（削除済みなど）は落とす。
-   * 切替のプルダウンと Rust への通知が共有する。
+   * 保持の並びを入れ替える（#741。プルダウンの行のドラッグ）。並びは `projectSetParked` で
+   * Rust へ伝わり、`last_project.txt` に並びのまま書かれるので、再起動しても保たれる。
    */
-  const heldProjects = computed<ProjectConfig[]>(() => heldIds.value.flatMap((id) => findProject(id) ?? []))
+  function moveHeldProject(moved: string, target: string, side: 'top' | 'bottom') {
+    // ピン留めの内と外をまたぐ移動は受けない（表示ではピン留めが先頭に寄るので、またいでも
+    // 動いたように見えない）。プルダウンの側もドロップの印を出さない（`canMoveHeld`）。
+    if (!canMoveHeld(moved, target)) return
+    const next = moveByKey(heldIds.value, (id) => id, moved, target, side)
+    if (next !== heldIds.value) heldIds.value = next
+  }
+
+  /** `moved` を `target` の隣へ動かせるか。ピン留めの内と外は分ける（#741）。 */
+  function canMoveHeld(moved: string, target: string): boolean {
+    return isPinnedHeld(moved) === isPinnedHeld(target)
+  }
+
+  /**
+   * 保持の一覧でピン留めしたプロジェクト（#741）。**ピン留めしたものはプルダウンの先頭に
+   * 並び、一括解除（`releaseIdleProjects`）の対象から外れる。** ✕ での 1 件ずつの解除は
+   * これまでどおりできる（明示的に押した操作なので止めない）。
+   *
+   * **マシンごとの localStorage に置き、ウィンドウをまたいで共有する**（プロジェクトの属性で、
+   * ウィンドウの状態ではない）。保持していないプロジェクトのピン留めも覚えておき、次に
+   * 保持したときに効く。鍵は `PROJECT_ID_LIST_KEY` の表から作る（id の付け替えで移すため）。
+   */
+  const pinnedHeldIds = ref<string[]>(loadPinnedHeld())
+
+  function loadPinnedHeld(): string[] {
+    const raw = loadJson<unknown>(PROJECT_ID_LIST_KEY.heldPinned, [])
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []
+  }
+
+  function isPinnedHeld(id: string): boolean {
+    return pinnedHeldIds.value.includes(id)
+  }
+
+  function togglePinnedHeld(id: string) {
+    pinnedHeldIds.value = isPinnedHeld(id) ? pinnedHeldIds.value.filter((p) => p !== id) : [...pinnedHeldIds.value, id]
+    saveJson(PROJECT_ID_LIST_KEY.heldPinned, pinnedHeldIds.value)
+  }
+
+  // 他のウィンドウで付け外ししたら読み直す（`storage` は書いたウィンドウ以外にだけ届く）。
+  window.addEventListener('storage', (e) => {
+    if (e.key === PROJECT_ID_LIST_KEY.heldPinned) pinnedHeldIds.value = loadPinnedHeld()
+  })
+
+  /**
+   * このウィンドウが持っているプロジェクト（#264）。タブがあるものと、復元待ちのもの。
+   * **ピン留めしたものが先頭**（#741）で、その内と外はそれぞれ `heldIds` の並び。引けない id
+   * （削除済みなど）は落とす。**表示用**で、Rust へ伝えて記録する並びは `heldIds` のまま
+   * （下の `projectSetParked` の watcher）。
+   */
+  const heldProjects = computed<ProjectConfig[]>(() => {
+    const held = heldIds.value.flatMap((id) => findProject(id) ?? [])
+    return [...held.filter((p) => isPinnedHeld(p.id)), ...held.filter((p) => !isPinnedHeld(p.id))]
+  })
 
   /** 保持中（＝今は見せていない）プロジェクト。一覧とスイッチャーのバッジが使う。 */
   const parkedProjects = computed<ProjectConfig[]>(() =>
@@ -225,6 +356,9 @@ export const useProjectStore = defineStore('project', () => {
   )
 
   const parkedProjectIds = computed(() => parkedProjects.value.map((p) => p.id))
+
+  /** 一括解除の候補（今見ていない、ピン留めしていない保持中のもの。#741）。 */
+  const idleReleaseCandidateIds = computed(() => parkedProjectIds.value.filter((id) => !isPinnedHeld(id)))
 
   /**
    * Shell to route file I/O through — the project's, or this host's default when
@@ -1231,8 +1365,13 @@ export const useProjectStore = defineStore('project', () => {
   // たびに新しいウィンドウができ、同じリポジトリでエージェントが二重に動く。
   // 監視する値をそのまま使う（id は slug なので空白を含まない）。タブが動くたびに
   // `heldProjects` は新しい配列になるので、配列を直接 watch すると中身が同じでも発火する。
+  //
+  // **送る並びは `heldIds` のまま**（`heldProjects` の表示の並びではない。#741）。あちらは
+  // ピン留めを先頭に寄せているので、それを記録すると、再起動のあとにピン留めを外しても元の
+  // 位置へ戻らない。ピン留めはウィンドウをまたいで共有するので、付け外しのたびに他の
+  // ウィンドウの記録まで書き換わることにもなる。
   watch(
-    () => heldProjects.value.map((p) => p.id).join(' '),
+    () => heldIds.value.filter((id) => findProject(id)).join(' '),
     (key) => {
       // 復元待ちのぶんも含める。含めないと、`pike <そのパス>` が新しいウィンドウを開いて
       // しまい、このウィンドウが覚えている意味が無くなる。
@@ -1410,6 +1549,8 @@ export const useProjectStore = defineStore('project', () => {
     // プロセスを抱えたタブ**が残る。`pike <未登録 dir>` を続けて叩くと踏む。
     const project = opts?.transient ?? findProject(id)
     if (!project) return false
+    // 「前のプロジェクト」の候補（#741）。一時プロジェクトは離れた時点で破棄されるので覚えない。
+    const leavingId = isTransient.value ? null : (currentProject.value?.id ?? null)
     // Moving this window off a transient project (#230) is the end of that
     // project: drop it here rather than at window close, or `pike <that dir>`
     // would keep focusing a window that no longer shows it.
@@ -1446,6 +1587,7 @@ export const useProjectStore = defineStore('project', () => {
 
     project.lastOpened = new Date().toISOString()
     currentProject.value = project
+    if (leavingId && leavingId !== id) previousProjectId.value = leavingId
 
     // A transient project (#230) has no file to update and must stay out of the
     // open list, or the throwaway directory would reopen on the next plain launch.
@@ -1826,6 +1968,9 @@ export const useProjectStore = defineStore('project', () => {
     // 古い id を知らないウィンドウでは、新しい id のものが届いたのと同じに扱う。
     else applyExternalUpdate(config)
     useDiagnosticsStore().renameProject(oldId, config.id)
+    // 保存したぶんは `moveProjectStorage` が移すので、ここはこのウィンドウの写しだけを直す。
+    if (isPinnedHeld(oldId)) pinnedHeldIds.value = replaceProjectId(pinnedHeldIds.value, oldId, config.id)
+    if (previousProjectId.value === oldId) previousProjectId.value = config.id
   }
 
   /**
@@ -1889,6 +2034,30 @@ export const useProjectStore = defineStore('project', () => {
     }
   }
 
+  /**
+   * このウィンドウで直前に見ていたプロジェクト（#741。「前のプロジェクトへ戻る」の行き先）。
+   * 切り替えが成ったときに `switchProject` が書く。戻ると今いた場所がここに入るので、
+   * 続けて押すと 2 つを行き来する（`cd -` と同じ）。ウィンドウごとの状態なので保存しない。
+   */
+  const previousProjectId = ref<string | null>(null)
+
+  /**
+   * 前のプロジェクトへ戻る。戻る先が無い（まだ切り替えていない・削除した）ときは偽を返す。
+   * 保持から外したものでも、登録が残っていれば開き直す（直前に見ていたことに変わりはない）。
+   * 開くのは一覧から選んだのと同じ `openProject` で、root が無ければ取得を案内する。
+   *
+   * **`focusOrSwitch` で開く**（`switch` にしない）。戻り先は別のウィンドウへ移したもの（#469）や、
+   * 外したあとで別のウィンドウが開いたものでありうる。`switch` だとそれをこのウィンドウでも開き、
+   * 同じプロジェクトのエージェントが 2 つのウィンドウで動く。ふだんは戻り先をこのウィンドウが
+   * 保持しているので、Rust がこのウィンドウへ切り替えを返して、ここで切り替わる。
+   */
+  function openPreviousProject(): boolean {
+    const id = previousProjectId.value
+    if (!id || !findProject(id) || id === currentProject.value?.id) return false
+    void openProject(id, 'focusOrSwitch')
+    return true
+  }
+
   function toggleSwitcher() {
     showSwitcher.value = !showSwitcher.value
   }
@@ -1905,6 +2074,13 @@ export const useProjectStore = defineStore('project', () => {
     heldProjects,
     parkedProjectIds,
     setHeldProjects,
+    moveHeldProject,
+    canMoveHeld,
+    isPinnedHeld,
+    togglePinnedHeld,
+    idleReleaseCandidateIds,
+    releaseIdleProjects,
+    releasingIdle,
     releaseProject,
     canMoveProject,
     moveProject,
@@ -1964,6 +2140,7 @@ export const useProjectStore = defineStore('project', () => {
     isProjectIdTaken,
     removeProject,
     toggleSwitcher,
+    openPreviousProject,
     toggleQuickOpen,
   }
 })

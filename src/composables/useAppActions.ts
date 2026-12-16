@@ -258,6 +258,11 @@ export function useAppActions(): Record<AppActionId, () => void> & {
       }
     },
     projectSwitcher: () => projectStore.toggleSwitcher(),
+    previousProject: () => {
+      if (!projectStore.openPreviousProject()) {
+        useStatusMessageStore().show({ text: t('project.noPreviousProject'), variant: 'warn' })
+      }
+    },
     newTerminal: () => openTerminal(),
     newFile: () => tabStore.addBlankEditorTab(),
     /**

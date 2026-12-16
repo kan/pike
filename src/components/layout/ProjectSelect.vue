@@ -10,13 +10,16 @@
  * #264 のチップ列（タブバー左に保持中のぶんを横並び）の置き換え。あれは保持している数だけ
  * 横幅を取ってタブを圧迫していたので、常に 1 つのボタンに畳んでプルダウンへ移した。
  */
-import { ArrowRightFromLine, ChevronDown, FolderOpen, Terminal, X } from 'lucide-vue-next'
-import { computed, onUnmounted, ref, useTemplateRef } from 'vue'
+import { ArrowRightFromLine, ChevronDown, FolderOpen, ListX, Pin, Terminal, X } from 'lucide-vue-next'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
+import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { openMoveProjectMenu } from '../../composables/useMoveProjectMenu'
 import { useProjectAccent } from '../../composables/useProjectAccent'
 import type { TerminalPeekHandle } from '../../composables/useTerminalPeek'
 import { useI18n } from '../../i18n'
 import { useOverlay } from '../../lib/overlay'
+import { fuzzyMatch } from '../../lib/paths'
+import { sideOf } from '../../lib/reorder'
 import { actionChord } from '../../lib/shortcuts'
 import { useProjectStore } from '../../stores/project'
 import { useTabStore } from '../../stores/tabs'
@@ -61,6 +64,85 @@ const barStyle = computed(() =>
   accent.bg.value ? { '--project-bar-bg': accent.bg.value, '--project-bar-fg': accent.fg.value } : {},
 )
 
+// --- キーワードでの絞り込みとキーボードでの選択（#741） ---
+
+/**
+ * 絞り込みの語。**一致はプロジェクトスイッチャーと同じ `fuzzyMatch` で名前に当て、並びは
+ * 変えない**（押す位置を覚えておけるように。並べ替えたい人はドラッグで直す）。対象は保持中の
+ * ものだけで、登録済みの全部から探すのはスイッチャーの役目。
+ *
+ * **入力欄は件数に依らず常に出す**（利用者の判断）。件数で出し分けると、同じ操作で開いた
+ * 画面の形が変わる。
+ */
+const query = ref('')
+const filtered = computed(() => {
+  const q = query.value.trim()
+  return q ? projectStore.heldProjects.filter((p) => fuzzyMatch(p.name, q)) : projectStore.heldProjects
+})
+
+/**
+ * キーボードで選んでいる行。**id で持つ**（添字だと、開いているあいだに保持が増減したとき
+ * 別の行を指す）。一覧に居なくなったら既定へ戻る。
+ */
+const selectedId = ref<string | null>(null)
+
+/**
+ * 既定の選択は**今見ているもの以外の先頭**。開いて `Enter` だけで行き先へ移れるようにする
+ * （今いる場所を選んでも何も起きない）。絞り込んで今いる場所しか残らなければそれを指す。
+ */
+const selected = computed(() => {
+  const list = filtered.value
+  return (
+    list.find((p) => p.id === selectedId.value) ??
+    list.find((p) => p.id !== projectStore.currentProject?.id) ??
+    list[0] ??
+    null
+  )
+})
+
+const filterInput = useTemplateRef<HTMLInputElement>('filterInput')
+/**
+ * 開く前にフォーカスを持っていた要素。`Esc` で閉じたらそこへ返す。
+ *
+ * **ボタンの `mousedown` で取る**（`click` では遅い）。押した時点でフォーカスはボタンへ
+ * 移るので、`toggle` で読むとボタン自身になる。
+ */
+let focusBefore: HTMLElement | null = null
+
+function rememberFocus() {
+  if (open.value) return
+  focusBefore = document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
+
+function onFilterKeydown(e: KeyboardEvent) {
+  // IME の変換中の Enter / Esc は確定と取り消しなので、切り替えにも閉じるにも使わない。
+  if (e.isComposing) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    // 他の Esc の受け口（ダイアログやパネル）まで届かせない。閉じるのはこのメニューだけ。
+    e.stopPropagation()
+    const back = focusBefore
+    closeMenu()
+    // 開く前に打っていた場所（たいていターミナル）へ返す。入力欄が消えたあとフォーカスは
+    // body に落ち、打鍵がどこにも届かなくなる。
+    if (back?.isConnected) back.focus()
+    return
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const list = filtered.value
+    const at = list.findIndex((p) => p.id === selected.value?.id)
+    // 端は「添字が外れる」ことで止まる（スイッチャーと同じ）。
+    const next = list[at + (e.key === 'ArrowDown' ? 1 : -1)]
+    if (next) selectedId.value = next.id
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    if (selected.value) choose(selected.value.id)
+  }
+}
+
 function toggle() {
   if (open.value) {
     closeMenu()
@@ -71,6 +153,8 @@ function toggle() {
     // mousedown を 1 回投げて肩代わりする（`main.ts` の `closeOverlays` と同じ手）。
     window.dispatchEvent(new MouseEvent('mousedown'))
     open.value = true
+    // 開いたらすぐ打てるように（#741）。入力欄は `v-if` の中なので描かれてから。
+    void nextTick().then(() => filterInput.value?.focus())
     // 他のメニュー（ColorSelect / SideBar の歯車 / StatusBar）と同じ規約: 開いたときに
     // window の mousedown を once で張り、ルート要素が内側の mousedown を止める。
     setTimeout(() => window.addEventListener('mousedown', closeMenu, { once: true }))
@@ -79,6 +163,12 @@ function toggle() {
 
 function closeMenu() {
   open.value = false
+  // 絞り込みは開くたびに空から始める（前の語が残ると、一覧が欠けて見える）。
+  query.value = ''
+  selectedId.value = null
+  // 次にキーボードで開いたとき（`mousedown` が無い）に、前の回の要素へ返さない。そのあいだに
+  // 切り替えていれば、それは隠れた別のプロジェクトのターミナルでありうる。
+  focusBefore = null
   window.removeEventListener('mousedown', closeMenu)
   // **チラ見も一緒に閉じる（#319）。** アイコンは一覧の中にあるので、ホバーしたまま
   // 閉じると**アンカーごと消えて `mouseleave` が来ない**。部品も次の取り直しでアンカーの
@@ -95,6 +185,42 @@ function choose(id: string) {
 function release(id: string) {
   closeMenu()
   void projectStore.releaseProject(id)
+}
+
+// --- 行のドラッグでの並べ替え（#741）。形はサイドバーのアイコン列（#364）と同じ ---
+
+const { dragId, startDrag, resetDrag } = useDragAndDrop()
+const drop = ref<{ id: string; side: 'top' | 'bottom' } | null>(null)
+
+function onDragOver(e: DragEvent, id: string) {
+  // ピン留めの内と外をまたぐ移動は受けない（ストアの `canMoveHeld` と同じ述語で印も出さない）。
+  if (!dragId.value || !projectStore.canMoveHeld(dragId.value, id)) {
+    drop.value = null
+    return
+  }
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  const side = sideOf(e)
+  // dragover は連続して届くので、変わったときだけ書く。
+  if (drop.value?.id !== id || drop.value.side !== side) drop.value = { id, side }
+}
+
+function onDrop(id: string) {
+  const moved = dragId.value
+  const side = drop.value?.side
+  endDrag()
+  // 印が出ていない（受けない）ところに落としたときは何もしない。
+  if (moved && side && moved !== id) projectStore.moveHeldProject(moved, id, side)
+}
+
+function endDrag() {
+  resetDrag()
+  drop.value = null
+}
+
+function releaseIdle() {
+  closeMenu()
+  void projectStore.releaseIdleProjects()
 }
 
 function openSwitcher() {
@@ -147,7 +273,12 @@ onUnmounted(() => {
 
 <template>
   <div v-if="projectStore.currentProject" class="project-select" :style="barStyle" @mousedown.stop>
-    <button class="project-btn" :title="projectStore.currentProject.root" @click="toggle">
+    <button
+      class="project-btn"
+      :title="projectStore.currentProject.root"
+      @mousedown="rememberFocus"
+      @click="toggle"
+    >
       <ProjectIcon :icon="projectStore.currentProject.icon" />
       <span class="project-name">{{ projectStore.currentProject.name }}</span>
       <!-- 入力待ちの印（#265）は `▾` に重ねる。押せば行き先の一覧が出るので、印と
@@ -158,13 +289,35 @@ onUnmounted(() => {
       </span>
     </button>
     <div v-if="open" class="project-menu popup-surface">
+      <input
+        ref="filterInput"
+        v-model="query"
+        class="menu-filter"
+        :placeholder="t('project.filterHeld')"
+        spellcheck="false"
+        @input="selectedId = null"
+        @keydown="onFilterKeydown"
+      />
+      <div v-if="filtered.length === 0" class="menu-empty">{{ t('projectSwitcher.noMatch') }}</div>
       <div
-        v-for="entry in projectStore.heldProjects"
+        v-for="entry in filtered"
         :key="entry.id"
         class="menu-row"
-        :class="{ current: entry.id === projectStore.currentProject.id }"
+        :class="{
+          current: entry.id === projectStore.currentProject.id,
+          selected: entry.id === selected?.id,
+          dragging: dragId === entry.id,
+          'drop-top': drop?.id === entry.id && drop.side === 'top',
+          'drop-bottom': drop?.id === entry.id && drop.side === 'bottom',
+        }"
         :title="entry.root"
+        draggable="true"
         @click="choose(entry.id)"
+        @mouseenter="selectedId = entry.id"
+        @dragstart="startDrag($event, entry.id)"
+        @dragover="onDragOver($event, entry.id)"
+        @drop.prevent="onDrop(entry.id)"
+        @dragend="endDrag"
       >
         <ProjectIcon :icon="entry.icon" />
         <ColorDot :color="entry.color" />
@@ -184,6 +337,19 @@ onUnmounted(() => {
         >
           <Terminal :size="12" :stroke-width="2" />
         </span>
+        <!--
+          ピン留め（#741）。ピン留めした行は先頭に並び、一括解除の対象から外れる。
+          **ピン留めしたものは常に印を出し**、していない行はホバーしたときだけ出す（全行に
+          同じ印が並ぶと、どれがピン留めか読めない）。現在地の行にも出す。
+        -->
+        <button
+          class="row-pin"
+          :class="{ pinned: projectStore.isPinnedHeld(entry.id) }"
+          :title="projectStore.isPinnedHeld(entry.id) ? t('project.unpinHeld') : t('project.pinHeld')"
+          @click.stop="projectStore.togglePinnedHeld(entry.id)"
+        >
+          <Pin :size="12" :stroke-width="2" />
+        </button>
         <!--
           別のウィンドウへ移す（#469）。**現在地の行にも出す**: 「このプロジェクトは
           あっちのウィンドウで」と思うのは、たいてい今見ているもの。
@@ -218,6 +384,16 @@ onUnmounted(() => {
         <FolderOpen :size="14" :stroke-width="2" />
         <span>{{ t('project.openSwitcher') }}</span>
         <span class="ctx-key">{{ actionChord('projectSwitcher') }}</span>
+      </button>
+      <!-- 一括解除（#741）。外す候補（今見ていない、ピン留めしていない保持中のもの）が無ければ出さない。 -->
+      <button
+        v-if="projectStore.idleReleaseCandidateIds.length > 0"
+        class="menu-item"
+        :disabled="projectStore.releasingIdle"
+        @click="releaseIdle"
+      >
+        <ListX :size="14" :stroke-width="2" />
+        <span>{{ t('project.releaseIdle') }}</span>
       </button>
     </div>
     <!--
@@ -350,13 +526,56 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.menu-row:hover,
 .menu-item:hover {
   background: var(--tab-hover-bg);
 }
 
 .menu-row.current {
   background: var(--tab-active-bg);
+}
+
+/* キーボードの選択とマウスの位置は 1 つの印にまとめる（#741。行の `mouseenter` が選択を
+   動かす）。`:hover` を別に塗ると、キーで動かしたあともマウスの下の行が光って 2 行が選ばれて
+   見える。現在地の塗りより後に置き、選んだ現在地も選択の色で示す。 */
+.menu-row.selected {
+  background: var(--tab-hover-bg);
+}
+
+.menu-filter {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 12px);
+  margin: 2px 6px 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.menu-filter:focus {
+  border-color: var(--accent);
+}
+
+.menu-empty {
+  padding: 5px 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* ドラッグでの並べ替え（#741）。入る位置を行の上下の線で示す（サイドバーのアイコン列と同じ）。 */
+.menu-row.dragging {
+  opacity: 0.4;
+}
+
+.menu-row.drop-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.menu-row.drop-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .row-name {
@@ -370,7 +589,8 @@ onUnmounted(() => {
 /* 押せる大きさを確保する（アイコン 12px のままだと当たり判定が小さい）。**行の右端に
    貼り付けない**: `.row-name` の `flex: 1` で右へ寄るので、行の padding のぶんだけ内側に入る。 */
 .row-close,
-.row-move {
+.row-move,
+.row-pin {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -385,7 +605,22 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+/* ピン留め（#741）。していない行では、その行を選んでいる（ホバー・キーボード）ときだけ出す。
+   `visibility` で隠すのは、出し入れで右の ✕ の位置が動かないようにするため。 */
+.row-pin:not(.pinned) {
+  visibility: hidden;
+}
+
+.menu-row.selected .row-pin {
+  visibility: visible;
+}
+
+.row-pin.pinned {
+  color: var(--accent);
+}
+
 /* 壊す操作ではないので、チラ見のアイコンと同じ控えめなホバーにする（✕ の赤と分ける）。 */
+.row-pin:hover,
 .row-move:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);

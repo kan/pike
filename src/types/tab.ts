@@ -746,6 +746,15 @@ export type Tab = (
  * 未保存のエディタか。印はタイトル末尾の ` *`（`EditorTab.vue` が付ける）で、**判定は
  * ここだけに置く**（閉じる確認・「保存済みを閉じる」・置換 #401 が読む）。
  */
+/**
+ * シェルが生きていて、動いているかを問い合わせられるターミナル（#178 / #741）。シェルが
+ * 終わったもの（`exitCode` がある）と、起動の途中で pty の id がまだ無いものは外れる。
+ * タブを閉じるときの確認（`busyTerminals`）と一括解除（`lib/idleRelease.ts`）が同じ述語を読む。
+ */
+export function isProbeableTerminal(tab: Tab): tab is TerminalTab & { ptyId: string } {
+  return tab.kind === 'terminal' && !!tab.ptyId && tab.exitCode == null
+}
+
 export function isUnsavedEditor(tab: Tab): tab is EditorTab {
   return tab.kind === 'editor' && tab.title.endsWith(' *')
 }

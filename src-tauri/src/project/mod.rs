@@ -20,6 +20,9 @@ pub struct WindowProjects {
     pub shown: String,
     /// タブを持っているプロジェクト（見せているものを含む）。フロントが押してくる
     /// （タブはフロントのものなので Rust からは導出できない）。
+    ///
+    /// **並びはフロントのプルダウンの並び**（#741。利用者がドラッグで入れ替える）。
+    /// 見せているものも、その位置のまま入っている。並べ替えずに書き出し、そのまま返す。
     pub held: Vec<String>,
 }
 
@@ -277,6 +280,10 @@ pub async fn detect_wsl_distros() -> Result<Vec<String>, String> {
 
 /// 前回の 1 ウィンドウぶん（#264）。`shown` を開き、`held` は「保持していた」ものとして
 /// 覚えるだけ（タブは切り替えたときに作る）。
+///
+/// **`held` は並びを持ち、`shown` もその位置で入っている**（#741）。古い形式の行と
+/// `parked` から作ったもの（移動先の一覧）には `shown` が入っていない。受け取る側
+/// （`setHeldProjects`）は、入っていなければ先頭に置く。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowSession {
@@ -293,8 +300,10 @@ pub async fn project_get_last(
         return Ok(vec![]);
     }
     let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    // 1 行 1 ウィンドウで `見せていたid <TAB> 保持していたid...`。タブを持たない
-    // 古い形式（1 行 1 id）は、そのまま `held` が空のウィンドウとして読める。
+    // 1 行 1 ウィンドウで `見せていたid <TAB> 保持していたid...`。保持していたほうには
+    // 見せていたものもその位置で入る（#741。並びを保つため）。それより前の形式（見せて
+    // いたものが保持のほうに無い）と、タブを持たない古い形式（1 行 1 id）も、そのまま読める
+    // （位置が無いものは `setHeldProjects` が先頭に置く）。
     let sessions: Vec<WindowSession> = content
         .lines()
         .map(|line| {
@@ -337,9 +346,24 @@ pub(crate) fn first_shown(state: &ProjectState) -> Option<String> {
     })
 }
 
+/// `last_project.txt` の 1 行（1 ウィンドウぶん）。`見せているid <TAB> 保持しているid...` で、
+/// 保持しているほうは `held` の並びのまま書く（#741）。見せているものはそこにも入るので、
+/// 1 行に 2 回出る。
+///
+/// **見せているものを先頭の欄から外さないこと。** 先頭は「次の起動でそのウィンドウが開く
+/// もの」で、`first_shown` と古い版の Pike がそこだけを読む。並びを保持の欄に持たせれば、
+/// 先頭の意味を変えずに済む（古い版は重複を `setHeldProjects` の `Set` で畳む）。
+fn open_window_line(w: &WindowProjects) -> Option<String> {
+    let ids: Vec<&str> = std::iter::once(w.shown.as_str())
+        .chain(w.held.iter().map(String::as_str))
+        .filter(|id| !id.is_empty())
+        .collect();
+    (!ids.is_empty()).then(|| ids.join("\t"))
+}
+
 /// 開いているウィンドウの状態を `last_project.txt` へ丸ごと書き直す（#264）。
 ///
-/// 1 行 1 ウィンドウで、`見せているid <TAB> 保持しているid...`。存在しないプロジェクト
+/// 1 行の形は `open_window_line`。存在しないプロジェクト
 /// （削除済み・一時プロジェクト）は読む側が落とすので、ここでは触らない。
 ///
 /// **追記と個別削除をやめて全量書き直しにした。** 以前は `project_add_open` が追記する
@@ -360,12 +384,7 @@ pub(crate) fn write_open_windows(state: &ProjectState) -> Result<(), String> {
         entries.sort_by_key(|(label, _)| (label.as_str() != MAIN_WINDOW_LABEL, label.as_str()));
         entries
             .into_iter()
-            .filter_map(|(_, w)| {
-                // 見せているものを先頭に（安定ソートなので、残りの並びは保たれる）。
-                let mut ids: Vec<&str> = w.held.iter().map(String::as_str).collect();
-                ids.sort_by_key(|id| *id != w.shown);
-                (!ids.is_empty()).then(|| ids.join("\t"))
-            })
+            .filter_map(|(_, w)| open_window_line(w))
             .collect::<Vec<String>>()
     };
 
@@ -439,10 +458,22 @@ pub async fn project_set_parked(
 }
 
 /// 新しいウィンドウに「保持していたもの」を種として渡す（復元用）。
+///
+/// **渡された並びを保つ**（#741）。ウィンドウを作った時点で見せるものが先に入っているので、
+/// 後ろへ足すと、見せていたものが記録の位置にかかわらず先頭に来る。記録の並びで入れ直し、
+/// 記録に無ければ見せているものを先頭に置く（古い形式の行）。
 pub fn seed_window_held(state: &ProjectState, window_label: &str, held: &[String]) {
+    if held.is_empty() {
+        return;
+    }
     if let Ok(mut map) = state.window_projects.lock() {
         let entry = map.entry(window_label.to_owned()).or_default();
-        for id in held {
+        let before = std::mem::take(&mut entry.held);
+        let shown = entry.shown.clone();
+        if !held.contains(&shown) {
+            push_held(entry, &shown);
+        }
+        for id in held.iter().chain(&before) {
             push_held(entry, id);
         }
     }
@@ -781,6 +812,56 @@ pub async fn project_delete(id: String, state: State<'_, ProjectState>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn window(shown: &str, held: &[&str]) -> WindowProjects {
+        WindowProjects {
+            shown: shown.to_owned(),
+            held: held.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    fn held_of(state: &ProjectState, label: &str) -> Vec<String> {
+        state.window_projects.lock().unwrap()[label].held.clone()
+    }
+
+    fn empty_state() -> ProjectState {
+        ProjectState {
+            config_dir: PathBuf::new(),
+            window_projects: Mutex::new(HashMap::new()),
+            last_written_sessions: Mutex::new(None),
+            pending_moves: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// 保持の並びをそのまま書き、見せているものは先頭にも置く（#741）。
+    #[test]
+    fn open_window_line_keeps_held_order() {
+        assert_eq!(
+            open_window_line(&window("b", &["a", "b", "c"])).as_deref(),
+            Some("b\ta\tb\tc")
+        );
+        // グローバルモード（見せているものが無い）は保持だけを書く。
+        assert_eq!(open_window_line(&window("", &["a"])).as_deref(), Some("a"));
+        assert_eq!(open_window_line(&window("", &[])), None);
+    }
+
+    /// 復元で作ったウィンドウは、見せているものが先に入っていても記録の並びに直す（#741）。
+    #[test]
+    fn seed_window_held_restores_recorded_order() {
+        let state = empty_state();
+        set_window_project(&state, "w", "b");
+        seed_window_held(&state, "w", &["a".into(), "b".into(), "c".into()]);
+        assert_eq!(held_of(&state, "w"), ["a", "b", "c"]);
+    }
+
+    /// 古い形式の記録（見せているものが入っていない）は、見せているものを先頭に置く。
+    #[test]
+    fn seed_window_held_puts_shown_first_for_old_records() {
+        let state = empty_state();
+        set_window_project(&state, "w", "b");
+        seed_window_held(&state, "w", &["a".into(), "c".into()]);
+        assert_eq!(held_of(&state, "w"), ["b", "a", "c"]);
+    }
 
     /// フロントが足した欄（#308 の `pane` / `panes`、#368 の `url`）が、Rust を通っても
     /// 消えないこと。

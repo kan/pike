@@ -111,10 +111,11 @@ Pike の第一ターゲットは Windows で、macOS は**ローカルのシェ�
 `busy` 判定（#178）は**代替がある**ので実装してある: WSL の `/proc/*/environ` マーカー走査に
 あたるものが、ローカル Unix では `ps -Ao ppid=`（PID が同じ名前空間にあるのでマーカーが
 要らない）。**ホスト側の判定は `ProbeKind::Host` の 1 本**で、Windows の Toolhelp 走査と
-同じ問いを OS ごとの `parent_pids()` が答える。種別を OS で割ると、どちらのホストでも
+同じ問いを OS ごとの `parent_pids_checked()` が答える。種別を OS で割ると、どちらのホストでも
 片方が到達不能なスタブになり、「macOS で cmd シェル」のような噛み合わない組み合わせが
-黙ってそこへ落ちる。**判定を N 件まとめて行う `count_busy` を使うこと**（`is_busy` を
-ターミナルの枚数だけ呼ぶと、プロセステーブルの走査がその回数だけ走る）。
+黙ってそこへ落ちる。**判定を N 件まとめて行う `count_busy` / `probe_states` を使うこと**（`is_busy` を
+ターミナルの枚数だけ呼ぶと、プロセステーブルの走査がその回数だけ走る）。判定の実体は
+`probe_states` の 1 つで、`is_busy` と `count_busy` はその上に載っている（#741）。
 
 **ターミナルの cwd 追跡（OSC 7）は macOS では動かない。** `TerminalTab.vue` の `isBash` が
 仕込む `PROMPT_COMMAND` と `trap DEBUG` は bash 固有で、macOS の既定シェルである zsh では

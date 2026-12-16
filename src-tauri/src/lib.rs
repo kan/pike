@@ -890,9 +890,10 @@ fn project_for_window(
         .ok()
         .and_then(|m| m.get(window.label()).cloned())
         .filter(|w| !w.shown.is_empty())
+        // 保持は見せているものを含めた並びのまま返す（#741。並びを保つため）。
         .map(|w| project::WindowSession {
             shown: w.shown.clone(),
-            held: w.parked(),
+            held: w.held.clone(),
         })
 }
 
@@ -2057,6 +2058,7 @@ pub fn run() {
             cli::cli_get_initial_action,
             cli::cli_set_pending_action,
             wait::wait_signal_by_path,
+            wait::wait_paths_waiting,
             open_project_window,
             project_move_to_window,
             project_for_window,
@@ -2088,6 +2090,7 @@ pub fn run() {
             pty::pty_resume,
             pty::pty_is_busy,
             pty::pty_busy_count,
+            pty::pty_busy_states,
             app_exit,
             window_close_quits_app,
             window_restore,
