@@ -46,7 +46,7 @@ import { formatFileSize, formatLineRange, lineRangeSuffix } from '../../lib/form
 import { chordLabel, matchChord } from '../../lib/keys'
 import { languageByKey, languageLabelByKey } from '../../lib/languages'
 import type { LargeViewerInfo } from '../../lib/largeFile'
-import { openProjectPath, openWithDefaultApp } from '../../lib/openFile'
+import { openPathInTab, openProjectPath, openWithDefaultApp } from '../../lib/openFile'
 import { isExternalLink, openUrlWithConfirm } from '../../lib/openUrl'
 import { useOverlay } from '../../lib/overlay'
 import { basename, dirname, extension, fileLineRef, isMarkdownPath, toRelativePath } from '../../lib/paths'
@@ -1829,7 +1829,7 @@ function createEditorView(container: HTMLElement, content: string) {
           }
         },
         onJump: (target) => {
-          tabStore.addEditorTab({ path: target.path, initialLine: target.line })
+          void openPathInTab({ path: target.path, line: target.line })
         },
         onStatus: (status) => {
           if (status.kind === 'searching') {

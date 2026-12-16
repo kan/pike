@@ -44,6 +44,9 @@ import {
   PANES,
 } from '../types/tab'
 
+/** ストアが持っているエディタのタブ（持ち主と置き場の欄を含む）。 */
+type OpenEditorTab = Extract<Tab, { kind: 'editor' }>
+
 let counter = 0
 
 function genId(): string {
@@ -694,12 +697,7 @@ export const useTabStore = defineStore('tabs', () => {
     pane?: PaneId
   }): string {
     if (!options.initialContent) {
-      // Separator-insensitive dedup: the same file can be requested with `/`
-      // (git output) and `\` (file tree) on Windows — never open it twice.
-      const wanted = normalizeSep(options.path)
-      const existing = tabs.value.find(
-        (t): t is EditorTab => t.kind === 'editor' && normalizeSep(t.path) === wanted && !t.readOnly,
-      )
+      const existing = findFileEditor(options.path)
       if (existing) {
         if (options.initialLine) {
           existing.initialLine = options.initialLine
@@ -727,6 +725,93 @@ export const useTabStore = defineStore('tabs', () => {
     })
     activeTabId.value = id
     return id
+  }
+
+  /**
+   * そのファイルを開いている（読み取り専用でない）エディタのタブ。Separator-insensitive:
+   * the same file can be requested with `/` (git output) and `\` (file tree) on Windows —
+   * never open it twice.
+   */
+  function findFileEditor(path: string): OpenEditorTab | undefined {
+    const wanted = normalizeSep(path)
+    return tabs.value.find(
+      (t): t is OpenEditorTab => t.kind === 'editor' && normalizeSep(t.path) === wanted && !t.readOnly,
+    )
+  }
+
+  /**
+   * ペインごとに最後に選んだエディタのタブ（#746）。鍵はプロジェクトとペインの組で、
+   * 保持中のプロジェクトのぶんも残す（切り替えて戻ったときに同じタブを開き直し先にする）。
+   * 閉じたタブの id が残っても、読む側（`editorTabToReuse`）が実在を確かめて落とす。
+   */
+  const lastEditorByPane = new Map<string, string>()
+  const lastEditorKey = (pane: PaneId) => `${ownerProjectId.value}\n${pane}`
+
+  watch(
+    () => PANES.map((p) => activeByPane.value[p]),
+    (ids) => {
+      ids.forEach((id, i) => {
+        if (id && tabs.value.find((t) => t.id === id)?.kind === 'editor') {
+          lastEditorByPane.set(lastEditorKey(PANES[i]), id)
+        }
+      })
+    },
+  )
+
+  /**
+   * ファイルを開くときに開き直してよいエディタのタブ（#746。設定 `editorOpenIn` が `reuse` の
+   * とき `openPathInTab` が聞く）。**フォーカスのあるペインで最後に選んだエディタのタブ**で、
+   * 今選んでいるタブがターミナルなどでも、そのペインのエディタのタブを探す。
+   *
+   * 次のときは null を返し、新しいタブで開かせる:
+   * - そのファイルを既に開いているタブがある（今までどおりそのタブへ切り替える）
+   * - 未保存の変更がある（`isUnsavedEditor`。大きなファイルビューアの入力欄の書きかけと、
+   *   送っている途中の編集も `LargeFileViewer` の `dirty` から `*` に写っている）
+   * - 固定タブ・読み取り専用（リビジョンのファイル）・無題のバッファ・中身を渡して作ったタブ
+   *   （ファイルから読み直せないもの）
+   *
+   * `--wait` で待たれているかはここでは見ない（Rust に聞く非同期の問い合わせ。`openPathInTab`）。
+   */
+  function editorTabToReuse(path: string): OpenEditorTab | null {
+    if (findFileEditor(path)) return null
+    const pane = focusedPane.value
+    const id = lastEditorByPane.get(lastEditorKey(pane))
+    const tab = id ? tabs.value.find((t) => t.id === id) : undefined
+    if (tab?.kind !== 'editor') return null
+    if (tab.projectId !== ownerProjectId.value || paneOf(tab) !== pane) return null
+    if (tab.pinned || tab.readOnly || !tab.path || tab.initialContent !== undefined) return null
+    if (isUnsavedEditor(tab)) return null
+    return tab
+  }
+
+  /**
+   * エディタのタブで別のファイルを開き直す（#746）。**タブを同じ位置・同じペインの新しい id の
+   * タブに差し替える**: `TabPane` はタブを id で描くので、コンポーネントが作り直され、前の
+   * ファイルの状態（取り消しの履歴・スクロール位置・折り返しとミニマップと種別の上書き・blame・
+   * 部分読み込みと大きなファイルビューア）を何も引き継がない。言語・入力支援のキー・アウトラインの
+   * 登録もマウントのときに張られる。**`tab.path` を書き換えて同じコンポーネントを使い回す形は
+   * 採らない**: 引き継がない状態を 1 つずつ戻すことになり、状態を足すたびに漏れる。
+   *
+   * 待っているあいだに未保存になった・閉じられたなどで開き直せなくなっていたら false を返す。
+   */
+  function reopenEditorTab(id: string, options: { path: string; initialLine?: number }): boolean {
+    const old = editorTabToReuse(options.path)
+    if (old?.id !== id) return false
+    const idx = tabs.value.findIndex((t) => t.id === id)
+    const newId = genId()
+    tabs.value.splice(idx, 1, {
+      id: newId,
+      kind: 'editor',
+      title: basename(options.path),
+      pinned: false,
+      path: options.path,
+      initialLine: options.initialLine,
+      projectId: old.projectId,
+      pane: old.pane,
+    })
+    untitledContent.delete(id)
+    activeTabId.value = newId
+    return true
   }
 
   /** Non-reactive storage for untitled tab content to avoid $subscribe churn on every keystroke. */
@@ -1363,6 +1448,14 @@ export const useTabStore = defineStore('tabs', () => {
       lastTerminalByProject.delete(from)
       lastTerminalByProject.set(to, terminal)
     }
+    // 開き直し先のエディタ（#746）も移す。鍵が持ち主の id を含むので、移さないと登録した
+    // 直後から別のエディタを選び直すまで、開き直しが効かなくなる。
+    for (const pane of PANES) {
+      const editor = lastEditorByPane.get(`${from}\n${pane}`)
+      if (editor === undefined) continue
+      lastEditorByPane.delete(`${from}\n${pane}`)
+      lastEditorByPane.set(`${to}\n${pane}`, editor)
+    }
     if (ownerProjectId.value === from) ownerProjectId.value = to
   }
 
@@ -1672,6 +1765,8 @@ export const useTabStore = defineStore('tabs', () => {
     runCommandTab,
     reportExit,
     addEditorTab,
+    editorTabToReuse,
+    reopenEditorTab,
     addBlankEditorTab,
     setUntitledContent,
     untitledContent,

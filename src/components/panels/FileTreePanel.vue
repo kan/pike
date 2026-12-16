@@ -8,7 +8,7 @@ import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { fileToBase64 } from '../../composables/useImagePaste'
 import { useI18n } from '../../i18n'
 import { fileIconSvg } from '../../lib/fileIcons'
-import { isCopyDragModifier } from '../../lib/keys'
+import { hasMod, isCopyDragModifier } from '../../lib/keys'
 import { openPathInTab, openWithDefaultApp } from '../../lib/openFile'
 import { useOverlay } from '../../lib/overlay'
 import { basename, gitStatusColor, pathSep } from '../../lib/paths'
@@ -26,6 +26,7 @@ import { useFileTreeStore } from '../../stores/fileTree'
 import { useGitStore } from '../../stores/git'
 import { useProjectStore } from '../../stores/project'
 import { useSearchStore } from '../../stores/search'
+import { useSettingsStore } from '../../stores/settings'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useTabStore } from '../../stores/tabs'
 // 監視についての知らせは `WatcherNotice.vue`（#385）が自分で読む。**変更の受け手は
@@ -38,6 +39,7 @@ const { activeFilePath, isActiveFile } = useActiveFile()
 
 const projectStore = useProjectStore()
 const tabStore = useTabStore()
+const settingsStore = useSettingsStore()
 const sidebar = useSidebarStore()
 const gitStore = useGitStore()
 const fileTreeStore = useFileTreeStore()
@@ -53,9 +55,10 @@ function join(parent: string, child: string): string {
   return parent.endsWith(s) ? parent + child : parent + s + child
 }
 
-function onItemClick(node: FlatNode) {
+/** Ctrl+クリック（macOS は Cmd）は、開き直しの設定（#746）に関わらず新しいタブで開く。 */
+function onItemClick(node: FlatNode, e: MouseEvent) {
   if (node.entry.isDir) toggleDir(node.path)
-  else openFile(node.path)
+  else openFile(node.path, hasMod(e))
 }
 
 function toggleDir(path: string) {
@@ -90,9 +93,15 @@ const gitStatusMap = computed(() => {
   return map
 })
 
-async function openFile(path: string) {
+async function openFile(path: string, inNewTab = false) {
   fileTreeStore.selectedPath = path
-  await openPathInTab({ path })
+  await openPathInTab({ path, reuse: inNewTab ? false : undefined })
+}
+
+function openInNewTab() {
+  const path = ctxMenu.value?.path
+  closeCtxMenu()
+  if (path) void openFile(path, true)
 }
 
 // Context menu
@@ -570,7 +579,7 @@ defineExpose({ refresh, refreshing, startCreateAtRoot })
           :class="{ 'drop-target': dropTarget === node.path, selected: fileTreeStore.selectedPath === node.path, 'active-file': isActiveFile(node.path), ignored: node.entry.ignored, gitignored: node.entry.gitignored }"
           :style="{ paddingLeft: (node.depth * 16 + 4) + 'px' }"
           :draggable="!node.entry.ignored"
-          @click="onItemClick(node)"
+          @click="onItemClick(node, $event)"
           @contextmenu="onContextMenu($event, node.path, node.entry.isDir, node.entry.ignored)"
           @dragstart="onDragStart($event, node.path)"
           @dragover="onDragOver($event, node.path, node.entry.isDir, node.entry.ignored)"
@@ -640,6 +649,11 @@ defineExpose({ refresh, refreshing, startCreateAtRoot })
               <button v-if="!fileTreeStore.isUnderIgnored(ctxMenu.path)" @click="searchInFolder()">
                 {{ t('fileTree.searchInFolder') }}
               </button>
+              <div class="ctx-separator"></div>
+            </template>
+            <!-- 普通のクリックが新しいタブで開く設定では同じ操作になるので出さない（#746） -->
+            <template v-else-if="settingsStore.editorOpenIn === 'reuse'">
+              <button @click="openInNewTab()">{{ t('fileTree.openInNewTab') }}</button>
               <div class="ctx-separator"></div>
             </template>
             <button @click="copyRelativePath()">{{ t('fileTree.copyPath') }}</button>

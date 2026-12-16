@@ -3,22 +3,21 @@ import { Bot, Check, CircleAlert, Play, TriangleAlert } from 'lucide-vue-next'
 import { computed, onMounted, watch } from 'vue'
 import { injectToAgent } from '../../composables/useTerminalInject'
 import { useI18n } from '../../i18n'
+import { openPathInTab } from '../../lib/openFile'
 import { basename, fileDir, isAbsolutePath, pathSep } from '../../lib/paths'
 import { useDiagnosticsStore } from '../../stores/diagnostics'
 import { useProjectStore } from '../../stores/project'
-import { useTabStore } from '../../stores/tabs'
 import type { Diagnostic } from '../../types/diagnostics'
 
 const { t } = useI18n()
 const diagStore = useDiagnosticsStore()
 const projectStore = useProjectStore()
-const tabStore = useTabStore()
 
 function openDiagnostic(d: Diagnostic) {
   const project = projectStore.currentProject
   if (!project) return
   const fullPath = isAbsolutePath(d.file) ? d.file : projectStore.activeRoot + pathSep(project.shell) + d.file
-  tabStore.addEditorTab({ path: fullPath, initialLine: d.line })
+  void openPathInTab({ path: fullPath, line: d.line })
 }
 
 // Inject a fix request for this diagnostic into the terminal agent.

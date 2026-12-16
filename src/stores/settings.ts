@@ -493,6 +493,18 @@ function sanitizeRegisterDirectory(v: unknown): RegisterDirectoryMode {
 }
 
 /**
+ * ファイルを開くときのエディタのタブ（#746）。`new` は新しいタブ（従来の挙動、既定）、
+ * `reuse` は最後に選んだエディタのタブで開き直す（判定は `stores/tabs.ts` の
+ * `reusableEditorTab`）。**好みなので同期の対象**。
+ */
+export const EDITOR_OPEN_IN_MODES = ['new', 'reuse'] as const
+export type EditorOpenIn = (typeof EDITOR_OPEN_IN_MODES)[number]
+
+function sanitizeEditorOpenIn(v: unknown): EditorOpenIn {
+  return EDITOR_OPEN_IN_MODES.includes(v as EditorOpenIn) ? (v as EditorOpenIn) : 'new'
+}
+
+/**
  * タブバーの「+」を押したときに開くもの（#375 / #396）。**既定は `menu`**（何を開くかの
  * 一覧を出す）で、そのときは ▾ を出さない。残りの 4 つを選ぶとその種別を直接開き、
  * 一覧は ▾ に戻る。**好みなので同期の対象**。`agent` は起動行の先頭で、使えるエージェントが
@@ -617,6 +629,8 @@ export interface PersistedSettings {
   csvPageSize: number
   /** 未登録のディレクトリを開いたときにプロジェクト登録するか（#286）。 */
   registerDirectory: RegisterDirectoryMode
+  /** ファイルを開くときのエディタのタブ（#746。宣言の隣が正本）。 */
+  editorOpenIn: EditorOpenIn
   /** タブバーの「+」を押したときに開くもの（#396。宣言の隣が正本）。 */
   tabAddOpens: TabAddAction
   /** エディタの自動保存の契機（#262）。 */
@@ -980,6 +994,7 @@ function sanitize(raw: Partial<PersistedSettings>): PersistedSettings {
     // CSV プレビューの表示件数。選択肢と既定値は `lib/csvPreview.ts`。**同期の対象**（好み）。
     csvPageSize: sanitizeChoice(CSV_PAGE_SIZES, s.csvPageSize, CSV_PAGE_SIZE_DEFAULT),
     registerDirectory: sanitizeRegisterDirectory(s.registerDirectory),
+    editorOpenIn: sanitizeEditorOpenIn(s.editorOpenIn),
     tabAddOpens: sanitizeTabAddAction(s.tabAddOpens),
     terminalPathLinks: sanitizeTerminalPathLinks(s.terminalPathLinks),
     searchResultView: sanitizeSearchResultView(s.searchResultView),
@@ -1302,6 +1317,7 @@ export function defaults(): PersistedSettings {
     editorMaxFileSizeMb: EDITOR_MAX_FILE_SIZE_DEFAULT,
     csvPageSize: CSV_PAGE_SIZE_DEFAULT,
     registerDirectory: 'ask',
+    editorOpenIn: 'new' as EditorOpenIn,
     // 「+」は既定でメニューを開く（#396）。
     tabAddOpens: 'menu' as TabAddAction,
     autoSave: 'off',
@@ -1399,6 +1415,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const editorMaxFileSizeMb = ref(saved.editorMaxFileSizeMb)
   const csvPageSize = ref(saved.csvPageSize)
   const registerDirectory = ref(saved.registerDirectory)
+  const editorOpenIn = ref(saved.editorOpenIn)
   const tabAddOpens = ref(saved.tabAddOpens)
   const autoSave = ref(saved.autoSave)
   const autoSaveDelay = ref(saved.autoSaveDelay)
@@ -1963,6 +1980,7 @@ export const useSettingsStore = defineStore('settings', () => {
       editorMaxFileSizeMb: editorMaxFileSizeMb.value,
       csvPageSize: csvPageSize.value,
       registerDirectory: registerDirectory.value,
+      editorOpenIn: editorOpenIn.value,
       tabAddOpens: tabAddOpens.value,
       autoSave: autoSave.value,
       autoSaveDelay: autoSaveDelay.value,
@@ -2030,6 +2048,7 @@ export const useSettingsStore = defineStore('settings', () => {
     editorMaxFileSizeMb.value = s.editorMaxFileSizeMb
     csvPageSize.value = s.csvPageSize
     registerDirectory.value = s.registerDirectory
+    editorOpenIn.value = s.editorOpenIn
     tabAddOpens.value = s.tabAddOpens
     autoSave.value = s.autoSave
     autoSaveDelay.value = s.autoSaveDelay
@@ -2163,6 +2182,7 @@ export const useSettingsStore = defineStore('settings', () => {
       editorMaxFileSizeMb,
       csvPageSize,
       registerDirectory,
+      editorOpenIn,
       tabAddOpens,
       autoSave,
       autoSaveDelay,
@@ -2250,6 +2270,7 @@ export const useSettingsStore = defineStore('settings', () => {
     editorMaxFileSizeMb,
     csvPageSize,
     registerDirectory,
+    editorOpenIn,
     tabAddOpens,
     autoSave,
     autoSaveDelay,
