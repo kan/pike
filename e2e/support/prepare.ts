@@ -311,6 +311,19 @@ export async function openPanel(name: string): Promise<void> {
   }, name)
 }
 
+// パネルを左右のどちらのサイドバーに置くか（#761）。`openPanel` より前に呼ぶ。
+export async function setPanelSide(name: string, side: 'left' | 'right'): Promise<void> {
+  await browser.execute(
+    (n, s) => {
+      ;(
+        window as unknown as { __pikeE2E?: { setPanelSide?: (n: string, s: 'left' | 'right') => void } }
+      ).__pikeE2E?.setPanelSide?.(n, s)
+    },
+    name,
+    side,
+  )
+}
+
 // QuickOpen（Ctrl+P）を開く。list_project_files 等のモックは呼ぶ前に設定する。
 export async function openQuickOpen(): Promise<void> {
   await browser.execute(() => {
