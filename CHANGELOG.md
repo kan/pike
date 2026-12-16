@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-16
+
 ### Features
 
 - **保持しているプロジェクトのプルダウンで、行のドラッグで順番を入れ替えられるようにした**：入れ替えた順番は次の起動でも保たれます。これまでは、見せていたプロジェクトが再起動のたびに先頭へ移っていました (#741)
@@ -2135,6 +2137,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.80.0]: https://github.com/kan/pike/releases/tag/v0.80.0
 [0.79.0]: https://github.com/kan/pike/releases/tag/v0.79.0
 [0.78.0]: https://github.com/kan/pike/releases/tag/v0.78.0
 [0.77.1]: https://github.com/kan/pike/releases/tag/v0.77.1
