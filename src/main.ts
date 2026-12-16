@@ -174,6 +174,11 @@ async function bootstrap() {
       openPanel: (name: string) => {
         sidebar.openPanel(name as Parameters<typeof sidebar.openPanel>[0])
       },
+      // パネルを左右のどちらのサイドバーに置くか（#749 / #761）。設定の `sidebarIcons` を書くので、
+      // 次の撮影では `resetState` が既定（全部左）へ戻す。**`openPanel` より前に呼ぶ**（開く側が変わる）。
+      setPanelSide: (name: string, side: 'left' | 'right') => {
+        settings.setSidebarIconSide(name as Parameters<typeof sidebar.openPanel>[0], side)
+      },
       // パネルを閉じる（左右とも）。開いているパネルは永続化されるので、前の spec が開いたものが残る
       // （Git パネルが開いていると子 webview を作らない。#396 / #418）。
       closePanel: () => {

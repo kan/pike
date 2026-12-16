@@ -49,6 +49,7 @@ MAP=(
   "worktree-create:worktree-create"
   "branch-switcher:branch-switcher"
   "screen-layout:screen-layout"
+  "sidebar-dual:sidebar-dual"
   "global-editor:global-editor"
   "global-terminal:global-terminal"
   "settings-shells:settings-shells"

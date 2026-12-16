@@ -1,3 +1,4 @@
+import { markActiveSessionTerminal, mockLiveSessions } from '../support/liveSessions'
 import {
   enterGlobalMode,
   feedActiveTerminal,
@@ -11,13 +12,14 @@ import {
   openTerminal,
   prepare,
   setFakeProject,
+  setPanelSide,
   shoot,
 } from '../support/prepare'
 
 // マニュアル TOP / 画面構成 / グローバルモード / README ヒーローの新規撮影。
-// overview・screen-layout は通常プロジェクトの代表的な作業状態、global-* はサイドバーを
-// 持たないグローバルモードのウィンドウ、hero-git は README 用の Git パネル + ターミナルの
-// エージェント。
+// overview は通常プロジェクトの代表的な作業状態、screen-layout と sidebar-dual は左右の
+// サイドバーの 3 ペイン、global-* はサイドバーを持たないグローバルモードのウィンドウ、
+// hero-git は README 用の 3 ペイン（セッション + ターミナルのエージェント + Git パネル）。
 
 // 全体レイアウト系は実使用時の画面比率（サイドバーとエディタ領域のバランス）を
 // 見せるのが目的なので、パネル・ダイアログのクローズアップ（既定 1280×832）より
@@ -139,31 +141,6 @@ const APP_VUE = [
   '',
 ].join('\n')
 
-const TABS_TS = [
-  "import { defineStore } from 'pinia'",
-  "import { ref } from 'vue'",
-  '',
-  "export const useTabStore = defineStore('tabs', () => {",
-  '  const tabs = ref<Tab[]>([])',
-  '  const activeTabId = ref<string | null>(null)',
-  '',
-  '  function addEditorTab(opts: { path: string; initialContent?: string }): string {',
-  '    const id = genId()',
-  "    tabs.value.push({ id, kind: 'editor', path: opts.path })",
-  '    activeTabId.value = id',
-  '    return id',
-  '  }',
-  '',
-  '  function closeTab(id: string) {',
-  '    const idx = tabs.value.findIndex((t) => t.id === id)',
-  '    if (idx >= 0) tabs.value.splice(idx, 1)',
-  '  }',
-  '',
-  '  return { tabs, activeTabId, addEditorTab, closeTab }',
-  '})',
-  '',
-].join('\n')
-
 // --- overview（マニュアル TOP: ファイルツリー + エディタ）--------------------
 describe('screenshots: overview', () => {
   for (const { lang, theme } of MATRIX) {
@@ -181,18 +158,74 @@ describe('screenshots: overview', () => {
   }
 })
 
-// --- screen-layout（画面の各部名称: アウトライン + エディタ）-----------------
+// --- 左右のサイドバーの 3 ペイン（#749 / #761）-------------------------------
+// 左にエージェントのセッション、中央にエージェントが動いているターミナル、右に `right` の
+// パネル（利用者の判断で、画面構成と左右のサイドバーの絵はファイルツリー、Git のヒーローは
+// Git パネル）。右へ移すのは設定の `sidebarIcons` なので、次の撮影では `prepare()` が戻す。
+// 呼ぶ前に右のパネルが読むもの（`git_status` など）をモックしておく。
+const RIGHT_PANEL_TESTID = { files: 'files-panel', git: 'git-panel' } as const
+
+async function openThreePanes(right: keyof typeof RIGHT_PANEL_TESTID): Promise<void> {
+  await mockPtySpawnUniqueIds()
+  await mockLiveSessions()
+  await setFakeProject()
+  await openTerminal()
+  // terminal.ts と同じ順で待つ: xterm の描画とハンドラ登録（spawn 解決後）を待って
+  // から流す。feed の後に待っても、ハンドラ登録前に落ちた出力は戻ってこない。
+  await $('[data-testid="terminal"]').waitForDisplayed({ timeout: 10_000 })
+  await $('.xterm-screen').waitForExist({ timeout: 10_000 })
+  await markActiveSessionTerminal()
+  await setPanelSide(right, 'right')
+  await openPanel('sessions')
+  await openPanel(right)
+  await $('[data-testid="sessions-panel"] .session-row').waitForDisplayed({ timeout: 10_000 })
+  await $(`.sidebar.right [data-testid="${RIGHT_PANEL_TESTID[right]}"]`).waitForDisplayed({ timeout: 10_000 })
+  await browser.pause(300)
+  await feedActiveTerminal(HERO_CLAUDE)
+  await browser.execute(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('.spin')) el.style.animation = 'none'
+  })
+}
+
+// --- screen-layout（画面の各部名称: 左右のサイドバー + ターミナル）-----------
 describe('screenshots: screen layout', () => {
   for (const { lang, theme } of MATRIX) {
     it(`screen-layout ${lang} ${theme}`, async () => {
       await prepare({ lang, theme, ...FULL })
       await mockInvoke('git_status', GIT_STATUS)
-      await setFakeProject()
-      await openEditor({ path: 'src/stores/tabs.ts', content: TABS_TS })
-      await openPanel('outline')
-      await $('[data-testid="outline-panel"]').waitForDisplayed({ timeout: 10_000 })
-      await $('.cm-editor').waitForDisplayed({ timeout: 10_000 })
+      await mockInvoke('fs_list_dir', FILE_ENTRIES)
+      await openThreePanes('files')
       await shoot('screen-layout', lang, theme)
+    })
+  }
+})
+
+// --- sidebar-dual（左右のサイドバー: 右のアイコンの右クリックメニュー）--------
+// 画面構成と同じ 3 ペインに、右のアイコン列のメニュー（「左のサイドバーへ移す」）を重ねる。
+describe('screenshots: sidebar dual', () => {
+  for (const { lang, theme } of MATRIX) {
+    it(`sidebar-dual ${lang} ${theme}`, async () => {
+      await prepare({ lang, theme, ...FULL })
+      await mockInvoke('git_status', GIT_STATUS)
+      await mockInvoke('fs_list_dir', FILE_ENTRIES)
+      await openThreePanes('files')
+      // 開いているアイコンの上で右クリックする。`moveTo()` は DPR の食い違いで座標がずれるので
+      // （`hoverElement` の doc）、要素の中心の座標で DOM のイベントを直接投げる。
+      await browser.execute(() => {
+        const el = document.querySelector('.sidebar.right .icon-button.active')
+        if (!el) return
+        const r = el.getBoundingClientRect()
+        el.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            clientX: r.left + r.width / 2,
+            clientY: r.top + r.height / 2,
+          }),
+        )
+      })
+      await $('[data-testid="sidebar-move-side"]').waitForDisplayed({ timeout: 10_000 })
+      await shoot('sidebar-dual', lang, theme)
     })
   }
 })
@@ -490,17 +523,7 @@ describe('screenshots: hero git', () => {
       await mockInvoke('git_status', GIT_STATUS)
       await mockInvoke('git_log', HERO_GIT_LOG)
       await mockInvoke('git_branch_list', { local: ['main', 'develop'], remote: ['origin/main'] })
-      await mockPtySpawnUniqueIds()
-      await setFakeProject()
-      await openTerminal()
-      // terminal.ts と同じ順で待つ: xterm の描画とハンドラ登録（spawn 解決後）を待って
-      // から流す。feed の後に待っても、ハンドラ登録前に落ちた出力は戻ってこない。
-      await $('[data-testid="terminal"]').waitForDisplayed({ timeout: 10_000 })
-      await $('.xterm-screen').waitForExist({ timeout: 10_000 })
-      await openPanel('git')
-      await $('[data-testid="git-panel"]').waitForDisplayed({ timeout: 10_000 })
-      await browser.pause(300)
-      await feedActiveTerminal(HERO_CLAUDE)
+      await openThreePanes('git')
       await shoot('hero-git', lang, theme)
     })
   }
