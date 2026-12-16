@@ -85,6 +85,8 @@ export interface AppActionDef {
 export const APP_ACTIONS = [
   { id: 'quickOpen' },
   { id: 'projectSwitcher', palette: 'project' },
+  // このウィンドウで直前に見ていたプロジェクトへ戻る（#741。`cd -` と同じで、続けて押すと行き来する）。
+  { id: 'previousProject', palette: 'project', needsProject: true },
   { id: 'openDirectory', palette: 'project' },
   // ターミナルの現在地を登録する（#373。プロジェクトパネルの自動補完の置き換え）。
   { id: 'registerTerminalCwd', palette: 'project', labelKey: 'project.registerCwd' },
@@ -267,6 +269,10 @@ const VSCODE_BINDINGS: KeyBinding[] = [
   { chords: ['F1'], action: 'manual', always: true },
   { chords: ['Mod+Shift+P'], action: 'projectSwitcher', always: true },
   { chords: ['Mod+P'], action: 'quickOpen', always: true },
+  // 前のプロジェクトへ戻る（#741）。エージェントを動かしているターミナルから押すのが主な使い方
+  // なので、ターミナル上でも Pike が取る（readline の既定は `Ctrl+Alt+P` を使わない）。
+  // スイッチャーと並べて覚えられるように `P` にした。
+  { chords: ['Mod+Alt+P'], action: 'previousProject', terminalFirst: true },
   // 実処理は別の層。エディタは CodeMirror、diff タブ・プレビュー・ターミナルは自前の window リスナ。
   { chords: ['Mod+S', 'Mod+H'] },
   // 検索はターミナルでも Pike が取る（readline の forward-char より、ほかのタブと揃うほうを採る）。
@@ -514,6 +520,7 @@ const MENU_ACTIONS: AppActionId[] = [
   'closeWindow',
   'quickOpen',
   'projectSwitcher',
+  'previousProject',
   'toggleSplit',
   'nextTab',
   'prevTab',

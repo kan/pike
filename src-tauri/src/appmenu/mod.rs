@@ -217,6 +217,7 @@ fn build_menu(app: &AppHandle, lang: &str, actions: &[MenuAction]) -> tauri::Res
     let mut view_menu = SubmenuBuilder::new(app, l.view);
     view_menu = push(app, view_menu, find("quickOpen"))?;
     view_menu = push(app, view_menu, find("projectSwitcher"))?;
+    view_menu = push(app, view_menu, find("previousProject"))?;
     view_menu = view_menu.separator();
     // 作業領域の分割（#308）。分割そのものは「見え方」なので View、ペインのあいだの
     // 行き来はタブの移動と並ぶので Window に置く。

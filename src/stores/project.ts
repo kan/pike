@@ -1549,6 +1549,8 @@ export const useProjectStore = defineStore('project', () => {
     // プロセスを抱えたタブ**が残る。`pike <未登録 dir>` を続けて叩くと踏む。
     const project = opts?.transient ?? findProject(id)
     if (!project) return false
+    // 「前のプロジェクト」の候補（#741）。一時プロジェクトは離れた時点で破棄されるので覚えない。
+    const leavingId = isTransient.value ? null : (currentProject.value?.id ?? null)
     // Moving this window off a transient project (#230) is the end of that
     // project: drop it here rather than at window close, or `pike <that dir>`
     // would keep focusing a window that no longer shows it.
@@ -1585,6 +1587,7 @@ export const useProjectStore = defineStore('project', () => {
 
     project.lastOpened = new Date().toISOString()
     currentProject.value = project
+    if (leavingId && leavingId !== id) previousProjectId.value = leavingId
 
     // A transient project (#230) has no file to update and must stay out of the
     // open list, or the throwaway directory would reopen on the next plain launch.
@@ -1967,6 +1970,7 @@ export const useProjectStore = defineStore('project', () => {
     useDiagnosticsStore().renameProject(oldId, config.id)
     // 保存したぶんは `moveProjectStorage` が移すので、ここはこのウィンドウの写しだけを直す。
     if (isPinnedHeld(oldId)) pinnedHeldIds.value = replaceProjectId(pinnedHeldIds.value, oldId, config.id)
+    if (previousProjectId.value === oldId) previousProjectId.value = config.id
   }
 
   /**
@@ -2028,6 +2032,30 @@ export const useProjectStore = defineStore('project', () => {
       // 所有者も手放す。残すと、以後このウィンドウで作るタブに消えた id が焼かれる。
       useTabStore().setOwnerProject('')
     }
+  }
+
+  /**
+   * このウィンドウで直前に見ていたプロジェクト（#741。「前のプロジェクトへ戻る」の行き先）。
+   * 切り替えが成ったときに `switchProject` が書く。戻ると今いた場所がここに入るので、
+   * 続けて押すと 2 つを行き来する（`cd -` と同じ）。ウィンドウごとの状態なので保存しない。
+   */
+  const previousProjectId = ref<string | null>(null)
+
+  /**
+   * 前のプロジェクトへ戻る。戻る先が無い（まだ切り替えていない・削除した）ときは偽を返す。
+   * 保持から外したものでも、登録が残っていれば開き直す（直前に見ていたことに変わりはない）。
+   * 開くのは一覧から選んだのと同じ `openProject` で、root が無ければ取得を案内する。
+   *
+   * **`focusOrSwitch` で開く**（`switch` にしない）。戻り先は別のウィンドウへ移したもの（#469）や、
+   * 外したあとで別のウィンドウが開いたものでありうる。`switch` だとそれをこのウィンドウでも開き、
+   * 同じプロジェクトのエージェントが 2 つのウィンドウで動く。ふだんは戻り先をこのウィンドウが
+   * 保持しているので、Rust がこのウィンドウへ切り替えを返して、ここで切り替わる。
+   */
+  function openPreviousProject(): boolean {
+    const id = previousProjectId.value
+    if (!id || !findProject(id) || id === currentProject.value?.id) return false
+    void openProject(id, 'focusOrSwitch')
+    return true
   }
 
   function toggleSwitcher() {
@@ -2112,6 +2140,7 @@ export const useProjectStore = defineStore('project', () => {
     isProjectIdTaken,
     removeProject,
     toggleSwitcher,
+    openPreviousProject,
     toggleQuickOpen,
   }
 })

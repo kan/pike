@@ -51,6 +51,7 @@ const sections = computed<ShortcutSection[]>(() => [
     items: [
       { keys: chordsFor('quickOpen'), label: t('shortcuts.quickOpen') },
       { keys: chordsFor('projectSwitcher'), label: t('shortcuts.projectSwitcher') },
+      { keys: chordsFor('previousProject'), label: t('shortcuts.previousProject') },
       { keys: ['Mod+Enter'], label: t('shortcuts.openInNewWindow') },
       { keys: chordsFor('panelSearch'), label: t('sidebar.search') },
       { keys: chordsFor('shortcuts'), label: t('shortcuts.keyboardShortcuts') },
