@@ -34,7 +34,15 @@ import type {
   TabOwner,
   TerminalTab,
 } from '../types/tab'
-import { canReorderTabs, findDbTab, isProbeableTerminal, isSingletonTab, isUnsavedEditor, PANES } from '../types/tab'
+import {
+  canReorderTabs,
+  findDbTab,
+  isAgentWaiting,
+  isProbeableTerminal,
+  isSingletonTab,
+  isUnsavedEditor,
+  PANES,
+} from '../types/tab'
 
 let counter = 0
 
@@ -656,15 +664,20 @@ export const useTabStore = defineStore('tabs', () => {
   }
 
   /**
-   * 入力待ちのタブを持つプロジェクト（#265）。`ProjectSelect` の緑のドットはこれを読む。
+   * 入力待ちのタブを持つプロジェクト（#265）。`ProjectSelect` の緑のドットと、入力待ちだけに
+   * 絞る切り替え（#751）はこれを読む。
    *
-   * **印はタブが持ち、これは集約**なので、「消す」処理を別に持たない（タブを見れば
-   * 下りる）。消え残りが出ないのはそのため。
+   * **数えるのは「答えるまで」**（`isAgentWaiting`。まだ見ていない印 `awaitingInput` と、
+   * mod が報告する待ち `agentRun.phase`）。見ただけで下りる印だけを数えると、入力待ちの画面を
+   * 一度見てから別のプロジェクトへ移ったとき、答えていないのに一覧から消える（#751 の利用者の判断）。
+   *
+   * **印はタブが持ち、これは集約**なので、「消す」処理を別に持たない（答えるかシェルが
+   * 終われば下りる）。消え残りが出ないのはそのため。
    */
   const awaitingProjectIds = computed(() => {
     const ids = new Set<string>()
     for (const t of tabs.value) {
-      if (t.kind === 'terminal' && t.awaitingInput && t.projectId) ids.add(t.projectId)
+      if (t.kind === 'terminal' && isAgentWaiting(t) && t.projectId) ids.add(t.projectId)
     }
     return ids
   })

@@ -39,8 +39,8 @@ const open = ref(false)
  * 数えないのは、そのぶんはタブの印が言っていて、ここに出しても行き先が今いる場所に
  * なるため。「保持中（＝今は見せていない）」の定義はストアの `parkedProjectIds` が持つ。
  *
- * 出典は `tabStore.awaitingProjectIds`（タブの印の集約）なので、切り替えて中を見れば
- * 勝手に下りる。ここで消す処理は持たない。
+ * 出典は `tabStore.awaitingProjectIds`（タブの印の集約）なので、答えれば勝手に下りる
+ * （数えるのは「答えるまで」。理由はあちらの doc）。ここで消す処理は持たない。
  */
 const awaitingIds = computed(
   () => new Set(projectStore.parkedProjectIds.filter((id) => tabStore.awaitingProjectIds.has(id))),
@@ -75,10 +75,29 @@ const barStyle = computed(() =>
  * 画面の形が変わる。
  */
 const query = ref('')
+
+/**
+ * 入力待ちのものだけに絞る（#751）。語の絞り込みと重ねて効き、並びは変えない。
+ *
+ * **入力待ちが 1 つも無ければ効かせない**（切り替えのボタンも出さない）。開いているあいだに
+ * 最後の 1 つが答えられると、絞ったままでは一覧が空になり、戻すボタンも消えて戻れない。
+ * 閉じたら外す（語と同じく、開くたびに全部が見える状態から始める）。
+ */
+const awaitingOnly = ref(false)
 const filtered = computed(() => {
   const q = query.value.trim()
-  return q ? projectStore.heldProjects.filter((p) => fuzzyMatch(p.name, q)) : projectStore.heldProjects
+  const onlyAwaiting = awaitingOnly.value && awaitingIds.value.size > 0
+  return projectStore.heldProjects.filter(
+    (p) => (!onlyAwaiting || awaitingIds.value.has(p.id)) && (!q || fuzzyMatch(p.name, q)),
+  )
 })
+
+function toggleAwaitingOnly() {
+  awaitingOnly.value = !awaitingOnly.value
+  selectedId.value = null
+  // 押したあとも続けて打てるように、入力欄へ戻す。
+  filterInput.value?.focus()
+}
 
 /**
  * キーボードで選んでいる行。**id で持つ**（添字だと、開いているあいだに保持が増減したとき
@@ -165,6 +184,7 @@ function closeMenu() {
   open.value = false
   // 絞り込みは開くたびに空から始める（前の語が残ると、一覧が欠けて見える）。
   query.value = ''
+  awaitingOnly.value = false
   selectedId.value = null
   // 次にキーボードで開いたとき（`mousedown` が無い）に、前の回の要素へ返さない。そのあいだに
   // 切り替えていれば、それは隠れた別のプロジェクトのターミナルでありうる。
@@ -289,15 +309,29 @@ onUnmounted(() => {
       </span>
     </button>
     <div v-if="open" class="project-menu popup-surface">
-      <input
-        ref="filterInput"
-        v-model="query"
-        class="menu-filter"
-        :placeholder="t('project.filterHeld')"
-        spellcheck="false"
-        @input="selectedId = null"
-        @keydown="onFilterKeydown"
-      />
+      <div class="menu-filter-row">
+        <input
+          ref="filterInput"
+          v-model="query"
+          class="menu-filter"
+          :placeholder="t('project.filterHeld')"
+          spellcheck="false"
+          @input="selectedId = null"
+          @keydown="onFilterKeydown"
+        />
+        <button
+          v-if="awaitingIds.size > 0"
+          type="button"
+          class="awaiting-toggle"
+          :class="{ on: awaitingOnly }"
+          :aria-pressed="awaitingOnly"
+          :title="awaitingOnly ? t('project.showAllHeld') : t('project.showAwaitingHeld')"
+          @click="toggleAwaitingOnly"
+        >
+          <span class="awaiting-dot" />
+          {{ awaitingIds.size }}
+        </button>
+      </div>
       <div v-if="filtered.length === 0" class="menu-empty">{{ t('projectSwitcher.noMatch') }}</div>
       <div
         v-for="entry in filtered"
@@ -541,11 +575,18 @@ onUnmounted(() => {
   background: var(--tab-hover-bg);
 }
 
+.menu-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 6px 4px;
+}
+
 .menu-filter {
   display: block;
   box-sizing: border-box;
-  width: calc(100% - 12px);
-  margin: 2px 6px 4px;
+  flex: 1;
+  min-width: 0;
   padding: 4px 6px;
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -557,6 +598,30 @@ onUnmounted(() => {
 
 .menu-filter:focus {
   border-color: var(--accent);
+}
+
+/* 入力待ちだけに絞る（#751）。行の印と同じ緑の点に件数を添える。押している間は枠を緑にする。 */
+.awaiting-toggle {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.awaiting-toggle:hover {
+  color: var(--text-primary);
+}
+
+.awaiting-toggle.on {
+  border-color: var(--success);
+  color: var(--text-primary);
 }
 
 .menu-empty {
