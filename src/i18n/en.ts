@@ -382,6 +382,7 @@ export default {
   'settings.groupLaunch': 'Launchers',
   'settings.groupIntegration': 'Integration & alerts',
   'settings.groupSave': 'Saving',
+  'settings.groupOpenFile': 'Opening files',
   'settings.groupDiffPreview': 'Diff & preview',
   'settings.shortcutPreset': 'Keyboard Shortcuts',
   'settings.shortcutPresetVscode': 'VSCode',
@@ -536,6 +537,11 @@ export default {
   'programStatus.workingProgress': '{name} is running ({progress}%)',
   'settings.editorTheme': 'Theme',
   'settings.minimap': 'Minimap',
+  'settings.editorOpenIn': 'Open files in',
+  'settings.editorOpenInNew': 'A new tab',
+  'settings.editorOpenInReuse': 'The open editor tab',
+  'settings.editorOpenInHint':
+    'Applies when you open a file from the file tree, Quick Open, search results and similar places. "The open editor tab" reopens the file in the editor tab you selected last. Tabs with unsaved changes and pinned tabs are never replaced; the file opens in a new tab instead. A file that is already open switches to its tab.',
   'settings.autoSave': 'Auto Save',
   'settings.autoSaveOnFocusChange': 'On focus change',
   'settings.autoSaveAfterDelay': 'After delay',
@@ -718,6 +724,7 @@ export default {
   // File Tree
   'fileTree.noProject': 'No project selected',
   'fileTree.empty': 'Empty',
+  'fileTree.openInNewTab': 'Open in New Tab',
   'fileTree.copyPath': 'Copy Relative Path',
   'fileTree.rename': 'Rename',
   'fileTree.delete': 'Delete',

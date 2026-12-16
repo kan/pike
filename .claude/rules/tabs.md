@@ -20,6 +20,12 @@ paths:
 - **`Tab` 型の正本は `src/types/tab.ts`**（判別キーは `kind`）。種別を増やすときは Union に足し、`TabPane.vue` の `TAB_COMPONENTS` と `snapshotSession`（永続化対象の絞り込み）の両方を更新する（**種別の一覧をここに写さないこと**。`Tab` の Union が正本で、写しは必ず古くなる）
 - **タブ名を画面に出すときは `lib/tabTitle.ts` の `tabDisplayTitle(tab)` を通す**。シングルトンタブ（一覧は `types/tab.ts` の `SINGLETON_KINDS`）は自分固有の名前を持たないので、`tab.title` に焼き込んだ英語リテラルではなく `SINGLETON_TITLE_KEYS` 経由で i18n を引く。`tab.title` を直接描くと、開いたときの言語のまま固定されて言語切替に追従しない（`types/tab.ts` は値 import を持たない方針なので、`t()` を呼ぶこの関数は `lib/` に置く）
 - ファイルを開く操作は `lib/openFile.ts` の `openPathInTab` を通す（拡張子で editor / preview / pdf を振り分ける唯一の入口。`addEditorTab` を直接呼ぶと画像や PDF が化ける）
+- **エディタのタブで開き直す（#746、設定 `editorOpenIn` が `reuse`）の判定と処理も `openPathInTab` の 1 か所**（入口ごとに書かない）。定義ジャンプと Problems の行も `openPathInTab` を通す（`addEditorTab` を直接呼ぶと開き直しが効かない）。対象・除外の条件はストアの `editorTabToReuse`、差し替えは `reopenEditorTab` の doc が正本。利用者が決めたことは次の 4 つ
+  - 対象は**フォーカスのあるペインで最後に選んだエディタのタブ**（`lastEditorByPane`。今選んでいるのがターミナルでも探す）。**固定タブは対象から外す**。**既に開いているファイルはそのタブへ切り替える**（開き直さない）。**入口はファイルツリーに限らず `openPathInTab` を通るもの全部**
+  - **例外は `pike` CLI とタブバーへの OS ファイルドロップ**（`useCliOpen` の `openFileTarget` が `reuse: false`）。複数のファイルをまとめて渡す経路で、開き直すと順に置き換わって最後の 1 つしか残らない
+  - **ファイルツリーの Ctrl+クリック（macOS は Cmd、`hasMod`）と右クリックの「新しいタブで開く」も `reuse: false`**（利用者の要望）。1 回だけ新しいタブで開く逃げ道。右クリックの項目は設定が `reuse` のときだけ出す（`new` では普通のクリックと同じになる。利用者の判断）
+  - **開き直しはタブを新しい id のタブに差し替える**（同じ位置・同じペイン）。`TabPane` が id で描くのでコンポーネントが作り直され、前のファイルの状態（取り消しの履歴・スクロール・タブ単位の上書き・blame・部分読み込みと大きなファイルビューア）を引き継がない。**`tab.path` を書き換えて同じコンポーネントを使い回す形に変えないこと**（Save As の経路。引き継がない状態を 1 つずつ戻すことになり、状態を足すたびに漏れる）
+  - **`--wait` で待たれているファイルのタブは開き直さない**（`openPathInTab` が `waitPathsWaiting` で聞く。置き換えると閉じたときの知らせが届かず、`git commit` が待ち続ける）。問い合わせに失敗したら待たれている側に倒す
 - **セッションの欄を足したら、Rust の `project::SessionTabDef` / `LastSession` を通っても残るか確かめる。** 両方に `#[serde(flatten)]` の受け皿（`extra`）を置いてあるので今は残る。受け皿が無いと、新しい欄が保存の時点で黙って消える
 - pinned タブは ✕ ボタン非表示、Ctrl+W のハンドラで早期リターン
 - **固定タブは左端に据え置き、スクロールしない（#305）**。ブラウザの固定タブと同じで、タブが増えても居場所が変わらない

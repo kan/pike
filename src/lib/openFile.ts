@@ -1,6 +1,7 @@
 import { confirmDialog, infoDialog } from '../composables/useConfirmDialog'
 import { t } from '../i18n'
 import { useProjectStore } from '../stores/project'
+import { useSettingsStore } from '../stores/settings'
 import { useTabStore } from '../stores/tabs'
 import type { ShellType } from '../types/tab'
 import {
@@ -13,7 +14,7 @@ import {
   pathSep,
   pickedPathForShell,
 } from './paths'
-import { fsHomeDir, fsOpenInExplorer, fsReadFileBase64, pickOpenFile } from './tauri'
+import { fsHomeDir, fsOpenInExplorer, fsReadFileBase64, pickOpenFile, waitPathsWaiting } from './tauri'
 
 /**
  * Open a path in the tab kind that matches its extension: images go to the
@@ -30,6 +31,8 @@ export async function openPathInTab(opts: {
   /** Shell for file I/O. Defaults to the current project's, then PowerShell —
    *  project-less windows read through the Windows side, as EditorTab does. */
   shell?: ShellType
+  /** エディタのタブで開き直してよいか（#746）。省略＝設定 `editorOpenIn` に従う。 */
+  reuse?: boolean
 }): Promise<void> {
   const tabStore = useTabStore()
   const { path } = opts
@@ -48,7 +51,28 @@ export async function openPathInTab(opts: {
     tabStore.addPdfTab({ path })
     return
   }
+  // 開き直し（#746）。**判定と処理はここ 1 つ**で、入口ごとに書かない。画像と PDF は上で
+  // それぞれのタブへ回るので、開き直すのはエディタのタブどうしだけ。
+  // `--wait` の問い合わせを待つあいだに、続けて開いた別のファイルが対象のタブを差し替えて
+  // いることがある（ファイルツリーを続けてクリックしたとき）。そのときは差し替わった先を
+  // 対象にもう 1 回だけ試す。それでも開き直せなければ新しいタブで開く。
+  const reuse = opts.reuse ?? useSettingsStore().editorOpenIn === 'reuse'
+  for (let attempt = 0; reuse && attempt < 2; attempt++) {
+    const target = tabStore.editorTabToReuse(path)
+    if (!target || (await isWaited(target.path))) break
+    if (tabStore.reopenEditorTab(target.id, { path, initialLine: opts.line })) return
+  }
   tabStore.addEditorTab({ path, initialLine: opts.line })
+}
+
+/**
+ * `--wait` で待たれているファイルか（#746）。待たれているタブを開き直すと、閉じたときの知らせ
+ * （`signalWaitAndCloseWindow`）が届かず、`git commit` などが待ち続ける。問い合わせに失敗したら
+ * 待たれている側に倒す（開き直さず新しいタブで開くだけで済む）。
+ */
+async function isWaited(path: string): Promise<boolean> {
+  const waiting = await waitPathsWaiting([path]).catch(() => null)
+  return waiting === null || waiting.length > 0
 }
 
 /**

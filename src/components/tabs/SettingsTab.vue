@@ -47,6 +47,7 @@ import {
   clampSize,
   type DiffWordWrap,
   EDITOR_MAX_FILE_SIZES_MB,
+  type EditorOpenIn,
   type GitLogView,
   type RegisterDirectoryMode,
   type TabAddAction,
@@ -136,6 +137,10 @@ const REGISTER_DIRECTORY_OPTIONS: { value: RegisterDirectoryMode; labelKey: stri
   { value: 'auto', labelKey: 'settings.registerDirectoryAuto' },
   { value: 'ask', labelKey: 'settings.registerDirectoryAsk' },
   { value: 'never', labelKey: 'settings.registerDirectoryNever' },
+]
+const EDITOR_OPEN_IN_OPTIONS: { value: EditorOpenIn; labelKey: string }[] = [
+  { value: 'new', labelKey: 'settings.editorOpenInNew' },
+  { value: 'reuse', labelKey: 'settings.editorOpenInReuse' },
 ]
 const TERMINAL_PATH_LINK_OPTIONS: { value: TerminalPathLinkMode; labelKey: string }[] = [
   { value: 'confirm', labelKey: 'settings.terminalPathLinksConfirm' },
@@ -1312,6 +1317,12 @@ const PREVIEW_LINES = [
                この設定に縛られず、`standard` のままでも 3 つの方言を選べる。 -->
           <SettingItem label-key="settings.sqlDialect" hint-key="settings.sqlDialectHint">
             <SettingToggle v-model="settings.sqlDialect" :options="SQL_DIALECT_OPTIONS" />
+          </SettingItem>
+        </SettingGroup>
+
+        <SettingGroup title-key="settings.groupOpenFile">
+          <SettingItem label-key="settings.editorOpenIn" hint-key="settings.editorOpenInHint">
+            <SettingToggle v-model="settings.editorOpenIn" :options="EDITOR_OPEN_IN_OPTIONS" />
           </SettingItem>
         </SettingGroup>
 

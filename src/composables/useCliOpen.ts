@@ -29,9 +29,13 @@ function tabPathFor(file: CliFileTarget): string {
 /**
  * Open one file target in the tab kind matching its extension.
  * Exported for reuse by other path-based open flows (tab-bar file drop).
+ *
+ * **エディタのタブで開き直さない**（#746 の設定 `editorOpenIn` に従わない）。`pike a b c` と
+ * 複数のファイルをまとめて渡す・ドロップする経路なので、開き直すと順に置き換わって最後の
+ * 1 つしか残らない。`--wait` のファイルも新しいタブで待たせる。
  */
 export async function openFileTarget(file: CliFileTarget) {
-  await openPathInTab({ path: tabPathFor(file), line: file.line ?? undefined })
+  await openPathInTab({ path: tabPathFor(file), line: file.line ?? undefined, reuse: false })
 }
 
 /**

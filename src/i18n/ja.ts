@@ -383,6 +383,7 @@ export default {
   'settings.groupLaunch': '起動',
   'settings.groupIntegration': '連携と知らせ',
   'settings.groupSave': '保存',
+  'settings.groupOpenFile': 'ファイルを開く',
   'settings.groupDiffPreview': 'diff とプレビュー',
   'settings.shortcutPreset': 'キーボードショートカット',
   'settings.shortcutPresetVscode': 'VSCode 互換',
@@ -536,6 +537,11 @@ export default {
   'programStatus.workingProgress': '{name} が実行中です（{progress}%）',
   'settings.editorTheme': 'テーマ',
   'settings.minimap': 'ミニマップ',
+  'settings.editorOpenIn': 'ファイルを開くタブ',
+  'settings.editorOpenInNew': '新しいタブ',
+  'settings.editorOpenInReuse': '開いているエディタのタブ',
+  'settings.editorOpenInHint':
+    'ファイルツリー・QuickOpen・検索結果などからファイルを開くときのタブです。「開いているエディタのタブ」では、最後に選んだエディタのタブで開き直します。未保存の変更があるタブと固定したタブは置き換えず、新しいタブで開きます。既に開いているファイルはそのタブへ切り替えます。',
   'settings.autoSave': '自動保存',
   'settings.autoSaveOnFocusChange': 'フォーカスが外れたら',
   'settings.autoSaveAfterDelay': '一定時間後',
@@ -716,6 +722,7 @@ export default {
   // File Tree
   'fileTree.noProject': 'プロジェクトが選択されていません',
   'fileTree.empty': '空',
+  'fileTree.openInNewTab': '新しいタブで開く',
   'fileTree.copyPath': '相対パスをコピー',
   'fileTree.rename': '名前を変更',
   'fileTree.delete': '削除',
