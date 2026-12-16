@@ -600,6 +600,28 @@ pub fn window_holding(state: &ProjectState, id: &str) -> Option<(String, bool)> 
         .map(|(label, w)| (label.clone(), w.shown == id))
 }
 
+/// `ids` のうち、呼んだウィンドウ以外のウィンドウが持っている（見せているか保持している）もの（#752）。
+///
+/// 保持から外したものを「元に戻す」前に聞く。戻すまでのあいだに別のウィンドウで開かれていれば、
+/// 戻すと同じプロジェクトを 2 つのウィンドウが持つことになる（`window_holding` が片方しか
+/// 答えず、切り替えると両方でセッションが動く）。
+#[tauri::command]
+pub fn project_held_elsewhere(
+    window: Window,
+    state: State<'_, ProjectState>,
+    ids: Vec<String>,
+) -> Vec<String> {
+    let Ok(map) = state.window_projects.lock() else {
+        return Vec::new();
+    };
+    ids.into_iter()
+        .filter(|id| {
+            map.iter()
+                .any(|(label, w)| label.as_str() != window.label() && w.holds(id))
+        })
+        .collect()
+}
+
 /// `project.json` の中身を読む。**読むのはここ 1 か所**: ポータブル版（#451）は base からの
 /// 相対でパスを書いているので、ここを通さずに読むと相対のままの root が出て行く。
 fn parse_config(content: &str) -> Result<ProjectConfig, String> {

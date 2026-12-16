@@ -1019,6 +1019,9 @@ export default {
   'project.confirmLeaveTransient':
     '{name} is an unregistered directory. Switching discards its tabs and stops any running processes (the directory itself is untouched). Continue?',
   'project.confirmRelease': 'Close the tabs of {name}? Running processes will stop.',
+  'project.released': 'Stopped keeping {name}',
+  'project.releasedMany': 'Stopped keeping {count} projects',
+  'project.undoRelease': 'Undo',
   'project.parkedHint':
     'This window is keeping this project’s tabs (terminal processes are still running). Switching back shows them as they were.',
   'project.release': 'Close the tabs and stop the processes',

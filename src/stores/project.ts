@@ -38,6 +38,7 @@ import {
   projectGetLast,
   projectGroupsList,
   projectGroupsSave,
+  projectHeldElsewhere,
   projectList,
   projectMoveToWindow,
   projectRename,
@@ -201,7 +202,54 @@ export const useProjectStore = defineStore('project', () => {
       const name = findProject(id)?.name ?? id
       if (!(await confirmDialog(t('project.confirmRelease', { name })))) return
     }
-    await closeAndForget(id)
+    const before = [...heldIds.value]
+    if (await closeAndForget(id)) offerUndoRelease(before, [id])
+  }
+
+  /** 外したあと「元に戻す」を押せる時間（#752）。通知を出しておく時間と同じ。 */
+  const UNDO_RELEASE_MS = 10_000
+
+  /**
+   * 外した直後に、ステータスバーへ「元に戻す」付きの通知を出す（#752）。まとめて外したときも
+   * 1 回で全部を戻す。`before` は外す前の保持の並び（戻す位置に使う）。
+   *
+   * **戻るのは保持の一覧の位置まで**（ピン留めは外しても消していないので、そのまま効く）。
+   * タブとプロセスは閉じたあとなので、戻したものは復元待ち（タブを持たない保持）になり、
+   * 次に切り替えたときにセッションの復元が走る。
+   */
+  function offerUndoRelease(before: string[], removed: string[]) {
+    if (removed.length === 0) return
+    const text =
+      removed.length === 1
+        ? t('project.released', { name: findProject(removed[0])?.name ?? removed[0] })
+        : t('project.releasedMany', { count: removed.length })
+    useStatusMessageStore().show({
+      text,
+      durationMs: UNDO_RELEASE_MS,
+      action: { label: t('project.undoRelease'), run: () => void restoreHeld(before, removed) },
+    })
+  }
+
+  /**
+   * 外したものを保持へ戻す（#752）。**外す前の並びでの位置へ戻す**: `before` の並びを基準に、
+   * 今も保持しているものと戻すものを並べ、そのあとに外したあとで増えたものを続ける。
+   * 外したあとで削除されたもの、保持し直したもの、**別のウィンドウが開いたもの**は戻さない
+   * （戻すと同じプロジェクトを 2 つのウィンドウが持ち、両方でセッションが動く）。問い合わせに
+   * 失敗したら何も戻さない（安全側）。
+   */
+  async function restoreHeld(before: string[], removed: string[]) {
+    const candidates = removed.filter((id) => findProject(id) && !heldIds.value.includes(id))
+    if (candidates.length === 0) return
+    const elsewhere = await projectHeldElsewhere(candidates).catch(() => null)
+    if (!elsewhere) return
+    // 問い合わせのあいだにこのウィンドウで保持し直したものも外して、ここで数え直す。
+    const held = new Set(heldIds.value)
+    const back = new Set(candidates.filter((id) => !elsewhere.includes(id) && !held.has(id)))
+    if (back.size === 0) return
+    heldIds.value = [
+      ...before.filter((id) => held.has(id) || back.has(id)),
+      ...heldIds.value.filter((id) => !before.includes(id)),
+    ]
   }
 
   /**
@@ -250,11 +298,14 @@ export const useProjectStore = defineStore('project', () => {
       // ものに変わった・手放した）。`closeProjectTabs` の確認（1 枚ずつの fail open の判定）に
       // 任せず、同じ厳しさでまとめて 1 回だけ問い合わせる。外せなくなったものは黙って残す。
       const still = await findReleasable(ids.filter((id) => idleReleaseCandidateIds.value.includes(id)))
+      const before = [...heldIds.value]
+      const released: string[] = []
       for (const id of still) {
         // 1 件閉じるのを待つあいだにも切り替えられうるので、見せるものになったもの（とピン留めしたもの）は飛ばす。
         if (!idleReleaseCandidateIds.value.includes(id)) continue
-        await closeAndForget(id, { confirmBusy: false })
+        if (await closeAndForget(id, { confirmBusy: false })) released.push(id)
       }
+      offerUndoRelease(before, released)
     } finally {
       releasingIdle.value = false
     }

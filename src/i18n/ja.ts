@@ -1017,6 +1017,9 @@ export default {
   'project.confirmLeaveTransient':
     '{name} は登録していないディレクトリです。切り替えるとこのタブは破棄され、実行中のプロセスも終了します（ディレクトリ自体はそのままです）。続けますか？',
   'project.confirmRelease': '{name} のタブを閉じますか？ 実行中のプロセスも終了します。',
+  'project.released': '{name} を保持から外しました',
+  'project.releasedMany': '{count} 件のプロジェクトを保持から外しました',
+  'project.undoRelease': '元に戻す',
   'project.parkedHint':
     'このウィンドウがこのプロジェクトのタブを保持しています（ターミナルのプロセスも動いたままです）。切り替えるとそのまま戻ります。',
   'project.release': 'タブを閉じてプロセスを終了する',

@@ -250,6 +250,11 @@ export async function projectWindowList(): Promise<ProjectWindow[]> {
   return invoke<ProjectWindow[]>('project_window_list')
 }
 
+/** `ids` のうち、このウィンドウ以外が持っている（見せているか保持している）もの（#752）。 */
+export async function projectHeldElsewhere(ids: string[]): Promise<string[]> {
+  return invoke<string[]>('project_held_elsewhere', { ids })
+}
+
 /**
  * プロジェクトを別のウィンドウへ移す（#469）。`target` はウィンドウのラベルで、null なら
  * 新しいウィンドウ。`payload` は移動先のフロントが `projectTakeMoved` で受け取る。
