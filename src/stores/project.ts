@@ -7,6 +7,7 @@ import { locale, t } from '../i18n'
 import { restoreCommandFor } from '../lib/agents'
 import { normalizeRemoteUrl } from '../lib/gitRemote'
 import { HOST_PLATFORMS, hostDefaultShell, isHostPlatform, isMacHost } from '../lib/host'
+import { type BusyState, editorPathsToCheck, ptyIdsToProbe, releasableProjectIds } from '../lib/idleRelease'
 import { openablePathForShell, stripTrailingSep } from '../lib/paths'
 import { portableBase } from '../lib/portable'
 import {
@@ -47,8 +48,10 @@ import {
   projectTransientDrop,
   projectTransientGet,
   projectUpdate,
+  ptyBusyStates,
   ptyResume,
   type WindowSession,
+  waitPathsWaiting,
   windowRestore,
 } from '../lib/tauri'
 import { exportTerminalScreen } from '../lib/terminalHandoff'
@@ -194,13 +197,85 @@ export const useProjectStore = defineStore('project', () => {
    * 嘘になる。その場合は覚えているのをやめるだけ。
    */
   async function releaseProject(id: string): Promise<void> {
-    const tabStore = useTabStore()
-    if (tabStore.hasTabsFor(id)) {
+    if (useTabStore().hasTabsFor(id)) {
       const name = findProject(id)?.name ?? id
       if (!(await confirmDialog(t('project.confirmRelease', { name })))) return
-      if (!(await tabStore.closeProjectTabs(id))) return
     }
+    await closeAndForget(id)
+  }
+
+  /**
+   * タブを閉じて保持から外す（1 件ずつの解除と一括解除の共有部）。タブを閉じるのを断られたら
+   * 保持に残す。`confirmBusy` は `closeProjectTabs` へそのまま渡す。
+   */
+  async function closeAndForget(id: string, opts?: { confirmBusy?: boolean }): Promise<boolean> {
+    const tabStore = useTabStore()
+    if (tabStore.hasTabsFor(id) && !(await tabStore.closeProjectTabs(id, opts))) return false
     forgetHeld(id)
+    return true
+  }
+
+  /** 一括解除（`releaseIdleProjects`）が走っているあいだ。二重に起こさない。 */
+  const releasingIdle = ref(false)
+
+  /**
+   * プロセスの動いていない保持中のプロジェクトをまとめて外す（#741）。外すかの判定は
+   * `lib/idleRelease.ts` の `releasableProjectIds` が正本で、ここは材料を集めて 1 回だけ聞く。
+   *
+   * - **判定はこの操作のときだけ行う**（プルダウンを開くたびにはしない）。WSL のターミナルは
+   *   1 枚ごとに `wsl.exe` を起こすので、開くたびに走らせると重い
+   * - **判定には `ptyBusyStates` を使う**（`ptyIsBusy` ではない）。あちらは判定に失敗すると
+   *   「動いていない」と答えるので、動いているプロセスを黙って終了させうる
+   * - **今見ているものは対象外**（✕ を出さないのと同じ理由。候補は `parkedProjects`）
+   * - 確認は 1 回で、外すものの一覧を見せる（1 件ずつ聞かない）
+   * - **確認のあとにもう一度判定する**（下のコメント）。閉じるときの確認（未保存のエディタ）で
+   *   断られたプロジェクトは保持に残す
+   */
+  async function releaseIdleProjects(): Promise<void> {
+    if (releasingIdle.value) return
+    releasingIdle.value = true
+    const status = useStatusMessageStore()
+    try {
+      status.show({ text: t('project.releaseIdleChecking'), variant: 'loading' })
+      const ids = await findReleasable(parkedProjectIds.value)
+      status.hide()
+      if (ids.length === 0) {
+        await infoDialog(t('project.releaseIdleNone'))
+        return
+      }
+      const names = ids.map((id) => findProject(id)?.name ?? id)
+      if (!(await confirmDialog(t('project.releaseIdleConfirm', { count: ids.length }), names.join('\n')))) return
+      // **確認のあいだに変わったものを判定し直す**（コマンドを打ち始めた・編集した・見せる
+      // ものに変わった・手放した）。`closeProjectTabs` の確認（1 枚ずつの fail open の判定）に
+      // 任せず、同じ厳しさでまとめて 1 回だけ問い合わせる。外せなくなったものは黙って残す。
+      const still = await findReleasable(ids.filter((id) => parkedProjectIds.value.includes(id)))
+      for (const id of still) {
+        // 1 件閉じるのを待つあいだにも切り替えられうるので、見せるものになったものは飛ばす。
+        if (!parkedProjectIds.value.includes(id)) continue
+        await closeAndForget(id, { confirmBusy: false })
+      }
+    } finally {
+      releasingIdle.value = false
+    }
+  }
+
+  /**
+   * `ids` のうち外してよいもの（判定は `releasableProjectIds`）。ターミナルの状態と `--wait` の
+   * 待ちは、全部のプロジェクトのぶんを 1 回ずつ並べて問い合わせる。
+   */
+  async function findReleasable(ids: string[]): Promise<string[]> {
+    const tabStore = useTabStore()
+    const projects = ids.map((id) => ({ id, tabs: tabStore.tabsOfProject(id) }))
+    const allTabs = projects.flatMap((p) => p.tabs)
+    const ptyIds = ptyIdsToProbe(allTabs)
+    const paths = editorPathsToCheck(allTabs)
+    const [states, waiting] = await Promise.all([
+      ptyIds.length > 0 ? ptyBusyStates(ptyIds).catch(() => null) : Promise.resolve([]),
+      paths.length > 0 ? waitPathsWaiting(paths).catch(() => null) : Promise.resolve([]),
+    ])
+    // 問い合わせごと失敗したら、どのターミナルも判定できなかったものとして扱う（外さない）。
+    const ptyStates = new Map<string, BusyState>(states ? ptyIds.map((id, i) => [id, states[i] ?? 'unknown']) : [])
+    return releasableProjectIds({ projects, waitingPaths: waiting ? new Set(waiting) : null, ptyStates })
   }
 
   /**
@@ -1919,6 +1994,8 @@ export const useProjectStore = defineStore('project', () => {
     parkedProjectIds,
     setHeldProjects,
     moveHeldProject,
+    releaseIdleProjects,
+    releasingIdle,
     releaseProject,
     canMoveProject,
     moveProject,

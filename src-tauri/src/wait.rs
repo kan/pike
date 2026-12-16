@@ -85,6 +85,27 @@ pub fn signal_abort(wait_id: &str) {
     signal_event(&format!("{EVENT_ABORT_PREFIX}{wait_id}"));
 }
 
+/// 渡したパスのうち、`--wait` の呼び出し元がそのタブを閉じるのを待っているもの（#741）。
+/// **渡された綴りのまま返す**（正規化した形で返すと、フロントのタブのパスと一致しない）。
+/// **解放はしない**（読むだけ）。
+///
+/// 保持しているプロジェクトの一括解除が、待たれているタブを持つプロジェクトを外さないために
+/// 使う。タブを閉じると呼び出し元（`git commit` など）が、書き終える前に解放される。
+#[tauri::command]
+pub fn wait_paths_waiting(paths: Vec<String>, state: State<'_, WaitState>) -> Vec<String> {
+    let Ok(active) = state.active.lock() else {
+        // 読めなければ全部「待たれている」と答える。外す側を止めるほうが安全なため。
+        return paths;
+    };
+    paths
+        .into_iter()
+        .filter(|p| {
+            let norm = crate::normalize_path(p);
+            active.values().any(|e| e.path == norm)
+        })
+        .collect()
+}
+
 /// Returns true if any wait_ids were signaled.
 #[tauri::command]
 pub fn wait_signal_by_path(path: String, state: State<'_, WaitState>) -> bool {

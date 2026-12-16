@@ -1026,6 +1026,11 @@ export default {
   'project.peekEmpty': 'No output yet',
   'project.forget': 'Stop keeping this project',
   'project.filterHeld': 'Filter kept projects',
+  'project.releaseIdle': 'Release idle projects',
+  'project.releaseIdleChecking': 'Checking for running processes…',
+  'project.releaseIdleConfirm': 'Stop keeping these {count} projects and close their tabs?',
+  'project.releaseIdleNone':
+    'No project can be released. Projects with a running process, an unsaved editor, or a state that could not be checked are kept.',
   'project.moveToWindow': 'Move to another window',
   'project.moveMenuTitle': 'Move "{name}" to',
   'project.moveNewWindow': 'New window',

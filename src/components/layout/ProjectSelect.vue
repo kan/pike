@@ -10,7 +10,7 @@
  * #264 のチップ列（タブバー左に保持中のぶんを横並び）の置き換え。あれは保持している数だけ
  * 横幅を取ってタブを圧迫していたので、常に 1 つのボタンに畳んでプルダウンへ移した。
  */
-import { ArrowRightFromLine, ChevronDown, FolderOpen, Terminal, X } from 'lucide-vue-next'
+import { ArrowRightFromLine, ChevronDown, FolderOpen, ListX, Terminal, X } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { openMoveProjectMenu } from '../../composables/useMoveProjectMenu'
@@ -213,6 +213,11 @@ function endDrag() {
   drop.value = null
 }
 
+function releaseIdle() {
+  closeMenu()
+  void projectStore.releaseIdleProjects()
+}
+
 function openSwitcher() {
   closeMenu()
   projectStore.toggleSwitcher()
@@ -361,6 +366,16 @@ onUnmounted(() => {
         <FolderOpen :size="14" :stroke-width="2" />
         <span>{{ t('project.openSwitcher') }}</span>
         <span class="ctx-key">{{ actionChord('projectSwitcher') }}</span>
+      </button>
+      <!-- 一括解除（#741）。外す候補（今見ていない保持中のもの）が無ければ出さない。 -->
+      <button
+        v-if="projectStore.parkedProjectIds.length > 0"
+        class="menu-item"
+        :disabled="projectStore.releasingIdle"
+        @click="releaseIdle"
+      >
+        <ListX :size="14" :stroke-width="2" />
+        <span>{{ t('project.releaseIdle') }}</span>
       </button>
     </div>
     <!--

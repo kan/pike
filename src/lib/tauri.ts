@@ -40,6 +40,7 @@ import type { ProjectConfig } from '../types/project'
 import type { ReplaceFileEdit, ReplaceOutcome, SearchBackendInfo, SearchOptions, SearchResult } from '../types/search'
 import type { MenuAction, MenuShell, ShellType } from '../types/tab'
 import type { LogLevel } from './errorLog'
+import type { BusyState } from './idleRelease'
 import type { VueChoice, VueInputs, VueVariant } from './vuePreview'
 
 // invoke の唯一のチョークポイント。E2E 撮影ビルド (#142) では、パネルへ決定的な
@@ -129,6 +130,14 @@ export async function ptyResume(id: string): Promise<void> {
  */
 export async function ptyIsBusy(id: string): Promise<boolean> {
   return invoke<boolean>('pty_is_busy', { id })
+}
+
+/**
+ * 渡したターミナルのそれぞれの状態（#741）。`ptyIsBusy` と違い、判定できなかったものを
+ * `unknown` で分けて返す（保持しているプロジェクトの一括解除が使う）。並びは `ids` と同じ。
+ */
+export async function ptyBusyStates(ids: string[]): Promise<BusyState[]> {
+  return invoke<BusyState[]>('pty_busy_states', { ids })
 }
 
 /**
@@ -1700,6 +1709,11 @@ export async function cliSetPendingAction(windowLabel: string, action: CliAction
 
 export async function waitSignalByPath(path: string): Promise<boolean> {
   return invoke<boolean>('wait_signal_by_path', { path })
+}
+
+/** 渡したパスのうち `--wait` で待たれているもの（#741。解放はしない）。渡した綴りのまま返る。 */
+export async function waitPathsWaiting(paths: string[]): Promise<string[]> {
+  return invoke<string[]>('wait_paths_waiting', { paths })
 }
 
 // Font

@@ -13,6 +13,11 @@
 //! いずれも判定できなかった場合は「実行中ではない」を返す（fail open）。
 //! 確認ダイアログは操作を止めるものなので、判定不能を理由に毎回止めるより
 //! 従来どおり閉じられる方に倒す。
+//!
+//! **例外は保持しているプロジェクトの一括解除（#741）**で、こちらは `probe_states` で
+//! 「判定できなかった」を分けて受け取る（`BusyState::Unknown`）。一括解除は利用者が 1 件ずつ
+//! 確かめない操作なので、fail open のまま使うと動いているプロセスを黙って終了させうる。
+//! **fail open の `is_busy` / `count_busy` を一括解除に使わないこと。**
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -60,70 +65,97 @@ impl BusyProbe {
         }
     }
 
-    /// 単発の判定。`count_busy` と違いスナップショットをその場で取る。
+    /// 単発の判定（fail open。判定できなければ偽）。`count_busy` と違いスナップショットを
+    /// その場で取る。
     pub fn is_busy(&self) -> bool {
-        match self {
-            BusyProbe::HostTree { pid } => parent_pids().contains(pid),
-            BusyProbe::Wsl { distro, marker } => wsl_has_extra_process(distro.as_deref(), marker),
-            BusyProbe::Unavailable => false,
-        }
+        probe_states(std::slice::from_ref(self))[0] == BusyState::Busy
     }
 }
 
-/// 何件が実行中か。**ホスト側のスナップショットは 1 回だけ取る**（`is_busy` を N 回
-/// 呼ぶと、ターミナルの枚数だけプロセステーブルの走査 / `ps` の起動が走る）。
-/// WSL は distro ごとに `wsl.exe` が要るので従来どおり並列に起こす。
-pub fn count_busy(probes: &[BusyProbe]) -> usize {
-    let host_pids: Vec<u32> = probes
+/// 判定の結果を 3 つに分けたもの（#741。一括解除が使う。理由はモジュール冒頭）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BusyState {
+    /// シェル以外のプロセスが動いている。
+    Busy,
+    /// シェルだけ。
+    Idle,
+    /// 判定できなかった（プロセスの一覧を取れない・`wsl.exe` が答えない・PID が無い）。
+    Unknown,
+}
+
+/// 渡した判定のそれぞれについて 3 値で答える（#741）。並びは `probes` と同じ。
+/// **判定の実体はこれ 1 つ**で、fail open の `is_busy` / `count_busy` はこの上に載っている
+/// （`Unknown` を「動いていない」と読むだけ）。2 本にすると、タブを閉じるときの確認と
+/// 一括解除が同じターミナルに違う答えを出しうる。
+///
+/// **ホスト側のスナップショットは 1 回だけ取る**（1 件ずつ取ると、ターミナルの枚数だけ
+/// プロセステーブルの走査 / `ps` の起動が走る）。WSL は distro ごとに `wsl.exe` が要るので
+/// 並列に起こす。
+pub fn probe_states(probes: &[BusyProbe]) -> Vec<BusyState> {
+    let needs_host = probes
         .iter()
-        .filter_map(|p| match p {
-            BusyProbe::HostTree { pid } => Some(*pid),
-            _ => None,
-        })
-        .collect();
-    let host_busy = if host_pids.is_empty() {
-        0
+        .any(|p| matches!(p, BusyProbe::HostTree { .. }));
+    let parents = if needs_host {
+        parent_pids_checked()
     } else {
-        let parents = parent_pids();
-        host_pids.iter().filter(|pid| parents.contains(pid)).count()
+        None
     };
 
-    let wsl_busy = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         // **この `collect` を外さないこと**（`clippy::needless_collect` が外せと言う）。
         // 全部 spawn し終えてから join するから並列になるので、繋いで 1 本の iterator に
         // すると 1 つ起こしては待つ形になり、distro の数だけ直列で足し算される。
         let handles: Vec<_> = probes
             .iter()
-            .filter(|p| matches!(p, BusyProbe::Wsl { .. }))
-            .map(|p| scope.spawn(move || p.is_busy()))
+            .map(|p| match p {
+                BusyProbe::Wsl { distro, marker } => {
+                    Some(scope.spawn(move || wsl_probe(distro.as_deref(), marker)))
+                }
+                _ => None,
+            })
             .collect();
-        // join は handle を consume するので、filter ではなく map で受ける
-        handles
-            .into_iter()
-            .map(|h| h.join().unwrap_or(false))
-            .filter(|busy| *busy)
-            .count()
-    });
+        probes
+            .iter()
+            .zip(handles)
+            .map(|(p, handle)| match (p, handle) {
+                (_, Some(h)) => h.join().unwrap_or(BusyState::Unknown),
+                (BusyProbe::HostTree { pid }, None) => match &parents {
+                    Some(set) if set.contains(pid) => BusyState::Busy,
+                    Some(_) => BusyState::Idle,
+                    None => BusyState::Unknown,
+                },
+                _ => BusyState::Unknown,
+            })
+            .collect()
+    })
+}
 
-    host_busy + wsl_busy
+/// 何件が実行中か（fail open。判定できなかったものは数えない）。`is_busy` を N 回呼ばず、
+/// `probe_states` でまとめて判定する。
+pub fn count_busy(probes: &[BusyProbe]) -> usize {
+    probe_states(probes)
+        .iter()
+        .filter(|s| **s == BusyState::Busy)
+        .count()
 }
 
 /// 生きているプロセスの「親 PID」の集合。**1 回のスナップショットで全件に答える**のが
-/// 要点で、`count_busy` はターミナルが何枚開いていてもこれを 1 度しか取らない。
+/// 要点で、`probe_states` はターミナルが何枚開いていてもこれを 1 度しか取らない。
 ///
 /// 以前は判定 1 件につき 1 回、Windows は Toolhelp のプロセステーブル全走査、macOS は
 /// `pgrep` の起動（＋見張りスレッド）を行っていた。`pty_busy_count` は終了時に全ウィンドウ
 /// 分をまとめて呼ぶので、ターミナル N 枚で N 回になっていた。
 ///
 /// 孫がいるなら子も必ずいるので、ツリーを降りずに直下だけ見れば「何か動いている」は
-/// 判定できる。取れないときは空集合＝「実行中ではない」に倒す（モジュール冒頭の fail open）。
+/// 判定できる。取れないときは `None`（`probe_states` が `Unknown` にする。#741）。
 ///
 /// Windows の親 PID は親の終了後も更新されないため、死んだ親の PID が再利用されると
 /// 無関係なプロセスを子と見なす可能性がある。判定対象のシェルは生存中で PID を
 /// 再利用されないので、実害は「別の孤児プロセスがたまたま同じ PID を親に持つ」稀な
 /// ケースに限られる。
 #[cfg(windows)]
-fn parent_pids() -> HashSet<u32> {
+fn parent_pids_checked() -> Option<HashSet<u32>> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
@@ -132,14 +164,13 @@ fn parent_pids() -> HashSet<u32> {
 
     let mut parents = HashSet::new();
     unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return parents;
-        };
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        if Process32FirstW(snapshot, &mut entry).is_ok() {
+        let read = Process32FirstW(snapshot, &mut entry).is_ok();
+        if read {
             loop {
                 if entry.th32ParentProcessID != entry.th32ProcessID {
                     parents.insert(entry.th32ParentProcessID);
@@ -150,23 +181,26 @@ fn parent_pids() -> HashSet<u32> {
             }
         }
         let _ = CloseHandle(snapshot);
+        // 1 件も読めないスナップショットは取れなかったのと同じ（自分のプロセスは必ずいる）。
+        read.then_some(parents)
     }
-    parents
 }
 
-/// `parent_pids` の macOS / Linux 版。`ps -Ao ppid=` は両方にあり、見出し無しで親 PID を
+/// `parent_pids_checked` の macOS / Linux 版。`ps -Ao ppid=` は両方にあり、見出し無しで親 PID を
 /// 1 行 1 つ出す。WSL 側のような環境変数マーカーが要らないのは、PID が同じ名前空間に
-/// あるため。
+/// あるため。出力が空なら取れなかったものとする（`ps` 自身の行は必ず出る）。
 #[cfg(not(windows))]
-fn parent_pids() -> HashSet<u32> {
-    probe_stdout(
+fn parent_pids_checked() -> Option<HashSet<u32>> {
+    let out = probe_stdout(
         crate::types::silent_command("ps").args(["-Ao", "ppid="]),
         "ps busy probe",
-    )
-    .lines()
-    .filter_map(|l| l.trim().parse::<u32>().ok())
-    .filter(|ppid| *ppid > 0)
-    .collect()
+    );
+    let parents: HashSet<u32> = out
+        .lines()
+        .filter_map(|l| l.trim().parse::<u32>().ok())
+        .filter(|ppid| *ppid > 0)
+        .collect();
+    (!parents.is_empty()).then_some(parents)
 }
 
 /// 判定用の子プロセスを起こし、stdout を返す。取れなければ空文字。
@@ -185,24 +219,22 @@ fn probe_stdout(cmd: &mut std::process::Command, label: &'static str) -> String 
         .unwrap_or_default()
 }
 
-/// 判定用の子プロセスを起こし、「正常終了したか」だけを返す。
+/// 判定用の子プロセスを起こし、終了コードを返す。
 ///
 /// タブを閉じる操作の途中で走るので、応答しないときは待たずに諦める。spawn 失敗も
-/// タイムアウトも「実行中ではない」に倒す（モジュール冒頭の fail open）。
-/// **タイムアウト値と fail open の規約をここ 1 つに置く**（WSL 版とホスト版で
-/// 別々に持つと、閉じる操作のブロック時間を調整したとき片方だけ変わる）。
-fn probe_exit_ok(cmd: &mut std::process::Command, label: &'static str) -> bool {
-    let Ok(child) = cmd
+/// タイムアウトも `None`（判定できなかった）。fail open に倒すかは呼び出し側が決める。
+/// **タイムアウト値をここ 1 つに置く**（WSL 版とホスト版で別々に持つと、閉じる操作の
+/// ブロック時間を調整したとき片方だけ変わる）。
+fn probe_exit_code(cmd: &mut std::process::Command, label: &'static str) -> Option<i32> {
+    let child = cmd
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-    else {
-        return false;
-    };
+        .ok()?;
     let pid = child.id();
     crate::types::wait_with_timeout(pid, PROBE_TIMEOUT, label, move || child.wait_with_output())
-        .map(|out| out.status.success())
-        .unwrap_or(false)
+        .ok()
+        .and_then(|out| out.status.code())
 }
 
 /// 判定プロセスの待ち時間。タブを閉じる操作を人が待つので短く。
@@ -218,15 +250,20 @@ fn is_safe_marker(marker: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// WSL のスクリプトが「シェルだけ」を表す終了コード。**1 にしないこと**: `wsl.exe` と
+/// `bash` 自身の失敗（distro が無い・起動できない）も 1 などの非 0 で終わるので、
+/// 「動いていない」と「判定できなかった」の区別が付かなくなる（#741）。
+const WSL_IDLE_EXIT: i32 = 3;
+
 /// WSL 側に、マーカーを持つプロセスがシェル自身より多く存在するか。
-fn wsl_has_extra_process(distro: Option<&str>, marker: &str) -> bool {
+fn wsl_probe(distro: Option<&str>, marker: &str) -> BusyState {
     if !is_safe_marker(marker) {
-        return false;
+        return BusyState::Unknown;
     }
     // environ は NUL 区切りなので grep -z で 1 エントリを完全一致させる。
     // シェル自身も必ず 1 つ数えられるため、2 つ以上なら子プロセスがいる。
     let script = format!(
-        "n=0; for p in /proc/[0-9]*; do grep -qz '^PIKE_PTY_ID={marker}$' \"$p/environ\" 2>/dev/null && n=$((n+1)); [ $n -gt 1 ] && exit 0; done; exit 1"
+        "n=0; for p in /proc/[0-9]*; do grep -qz '^PIKE_PTY_ID={marker}$' \"$p/environ\" 2>/dev/null && n=$((n+1)); [ $n -gt 1 ] && exit 0; done; exit {WSL_IDLE_EXIT}"
     );
 
     let mut cmd = crate::types::silent_command("wsl.exe");
@@ -234,7 +271,11 @@ fn wsl_has_extra_process(distro: Option<&str>, marker: &str) -> bool {
         cmd.arg("-d").arg(d);
     }
     cmd.args(["-e", "bash", "-c", &script]);
-    probe_exit_ok(&mut cmd, "wsl busy probe")
+    match probe_exit_code(&mut cmd, "wsl busy probe") {
+        Some(0) => BusyState::Busy,
+        Some(WSL_IDLE_EXIT) => BusyState::Idle,
+        _ => BusyState::Unknown,
+    }
 }
 
 #[cfg(test)]
@@ -250,8 +291,45 @@ mod tests {
         assert!(!is_safe_marker(&"x".repeat(65)));
     }
 
+    /// 埋め込めないマーカーは判定しない。`is_busy` からは「実行中ではない」に見える（fail open）。
     #[test]
-    fn unsafe_marker_reports_not_busy() {
-        assert!(!wsl_has_extra_process(None, "bad marker"));
+    fn unsafe_marker_is_unknown() {
+        assert_eq!(wsl_probe(None, "bad marker"), BusyState::Unknown);
+        let probe = BusyProbe::Wsl {
+            distro: None,
+            marker: "bad marker".into(),
+        };
+        assert!(!probe.is_busy());
+    }
+
+    /// PID の無い判定は、一括解除には「判定できなかった」と答える（#741）。
+    #[test]
+    fn unavailable_probe_is_unknown() {
+        assert_eq!(
+            probe_states(&[BusyProbe::Unavailable]),
+            [BusyState::Unknown]
+        );
+    }
+
+    /// ホストのシェル: 子を持たない PID は動いていない。並びは渡した順のまま返る。
+    #[test]
+    fn host_probe_without_children_is_idle() {
+        // u32::MAX は実在しない PID なので、親として現れない。
+        let states = probe_states(&[
+            BusyProbe::Unavailable,
+            BusyProbe::HostTree { pid: u32::MAX },
+        ]);
+        assert_eq!(states, [BusyState::Unknown, BusyState::Idle]);
+    }
+
+    /// 子を持つ PID（スナップショットに親として現れるもの）は動いている。
+    #[test]
+    fn host_probe_with_children_is_busy() {
+        let parents = parent_pids_checked().expect("process list");
+        let pid = *parents.iter().next().expect("some parent");
+        assert_eq!(
+            probe_states(&[BusyProbe::HostTree { pid }]),
+            [BusyState::Busy]
+        );
     }
 }

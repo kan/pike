@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State, Window};
 
 pub mod busy;
-use busy::BusyProbe;
+use busy::{BusyProbe, BusyState};
 
 pub struct PtyState {
     pub sessions: Arc<Mutex<HashMap<String, PtySession>>>,
@@ -667,6 +667,39 @@ pub async fn pty_is_busy(id: String, state: State<'_, PtyState>) -> Result<bool,
     tokio::task::spawn_blocking(move || probe.is_busy())
         .await
         .map_err(|e| e.to_string())
+}
+
+/// 渡したターミナルのそれぞれで、シェル以外のプロセスが動いているか（#741）。並びは `ids` と
+/// 同じ。`pty_is_busy` と違い、**判定できなかったものを `Unknown` で分けて返す**（保持している
+/// プロジェクトの一括解除が、判定できないプロジェクトを外さないため。理由は `busy.rs` の冒頭）。
+///
+/// セッションが無い id は `Idle`。セッションを消すのは `pty_kill` だけなので、無いものは
+/// 既に終了させてあり、動いているプロセスを持たない。
+#[tauri::command]
+pub async fn pty_busy_states(
+    ids: Vec<String>,
+    state: State<'_, PtyState>,
+) -> Result<Vec<BusyState>, String> {
+    let probes: Vec<Option<BusyProbe>> = {
+        let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+        ids.iter()
+            .map(|id| sessions.get(id).map(|s| s.busy.clone()))
+            .collect()
+    };
+    // WSL の判定は wsl.exe を起動するので、UI スレッドを塞がないよう逃がす。
+    tokio::task::spawn_blocking(move || {
+        let known: Vec<BusyProbe> = probes.iter().flatten().cloned().collect();
+        let mut states = busy::probe_states(&known).into_iter();
+        probes
+            .iter()
+            .map(|p| match p {
+                Some(_) => states.next().unwrap_or(BusyState::Unknown),
+                None => BusyState::Idle,
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// How many terminals across *all* windows are running something (#178).

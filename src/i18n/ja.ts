@@ -1024,6 +1024,11 @@ export default {
   'project.peekEmpty': 'まだ出力がありません',
   'project.forget': '保持をやめる',
   'project.filterHeld': '保持中のプロジェクトを絞り込む',
+  'project.releaseIdle': '動いていないプロジェクトをまとめて外す',
+  'project.releaseIdleChecking': '動いているプロセスを確認しています…',
+  'project.releaseIdleConfirm': '次の {count} 件のプロジェクトを保持から外し、タブを閉じますか？',
+  'project.releaseIdleNone':
+    '外せるプロジェクトはありません。プロセスが動いているもの、未保存のエディタがあるもの、動いているかを判定できなかったものは外しません。',
   'project.moveToWindow': '別のウィンドウへ移動',
   'project.moveMenuTitle': '「{name}」の移動先',
   'project.moveNewWindow': '新しいウィンドウ',
