@@ -33,6 +33,7 @@ import type {
   GitWorktreeRemoved,
   PullOption,
   PushOption,
+  UnpushedFiles,
 } from '../types/git'
 import type { IssueAction, IssueDetail, IssueForge, IssueKind, IssueListResult, MergeMethod } from '../types/issues'
 import type { LiveSessionList } from '../types/liveSession'
@@ -927,6 +928,25 @@ export async function gitDiffCommit(
   ignoreSpace = false,
 ): Promise<string> {
   return invoke<string>('git_diff_commit', { root, shell, hash, path, ignoreSpace })
+}
+
+/** 未 push のコミットで変わったファイル（#758）。比べる先が無ければ `null`。 */
+export async function gitUnpushedFiles(root: string, shell: ShellType): Promise<UnpushedFiles | null> {
+  return invoke<UnpushedFiles | null>('git_unpushed_files', { root, shell })
+}
+
+/** 2 つのコミットのあいだの 1 ファイルの差分（#758）。`origPath` はリネームの元の名前。 */
+export async function gitDiffRange(
+  root: string,
+  shell: ShellType,
+  base: string,
+  head: string,
+  path: string,
+  origPath: string | null,
+  /** 空白の違いを無視する（#453。diff タブの切り替え）。 */
+  ignoreSpace = false,
+): Promise<string> {
+  return invoke<string>('git_diff_range', { root, shell, base, head, path, origPath, ignoreSpace })
 }
 
 /** コミット全体の差分（#374）。`parent` は第 1 親（最初のコミットなら `null`）。 */

@@ -1788,7 +1788,12 @@ pub async fn git_show_files(
     .await
     .map_err(|e| e.to_string())??;
 
-    Ok(output
+    Ok(parse_name_status(&output))
+}
+
+/// `--name-status` の出力を読む（`git show` と `git diff` で同じ形）。
+fn parse_name_status(output: &str) -> Vec<GitFileChange> {
+    output
         .lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -1799,8 +1804,8 @@ pub async fn git_show_files(
             let status = parts.next()?.chars().next()?.to_string();
             let rest = parts.next()?;
             // リネーム / コピーは `R100\t<orig>\t<new>` の形。**こちらは元の名前が先**
-            // （porcelain v2 の `2 ` 行とは逆）。**コミットの差分は `--follow` 側で解決する**
-            // ので、ここで埋めた元の名前を diff に渡す消費者は今のところ無い。
+            // （porcelain v2 の `2 ` 行とは逆）。コミットの差分は `--follow` 側で解決するので
+            // 元の名前を使わないが、未 push の範囲の差分（`git_diff_range`）は pathspec に足す。
             let (path, orig_path) = match rest.split_once('\t') {
                 Some((orig, new)) => (new.to_owned(), Some(orig.to_owned())),
                 None => (rest.to_owned(), None),
@@ -1811,7 +1816,97 @@ pub async fn git_show_files(
                 orig_path,
             })
         })
-        .collect())
+        .collect()
+}
+
+/// まだ push していないコミットで変わったファイル（#758）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpushedFiles {
+    /// 比べた先の名前（`origin/main` など）。見出しに出す。
+    pub base: String,
+    /// 比べた先と HEAD の分岐点。diff タブの変更前の側。
+    pub merge_base: String,
+    /// 取った時点の HEAD。diff タブの変更後の側（あとから HEAD が動いても、開いた差分は変えない）。
+    pub head: String,
+    pub files: Vec<GitFileChange>,
+}
+
+/// 未 push のコミットで変わったファイルを、比べた先との分岐点から HEAD までの差分で返す（#758）。
+///
+/// **比べる先は上流、無ければ `origin/HEAD`**（一度も push していないブランチや、上流を設定せずに
+/// push したブランチ）。どちらも無いか、HEAD と共通の祖先を持たなければ `None`（区画を出さない）。
+/// 分岐点から比べるのは、上流がそのあと進んでいても（behind）、自分のコミットの変更だけを出すため。
+/// **fetch はしない**（最後に取った remote-tracking ブランチを見る）。
+#[tauri::command]
+pub async fn git_unpushed_files(
+    root: String,
+    shell: ShellConfig,
+) -> Result<Option<UnpushedFiles>, String> {
+    tokio::task::spawn_blocking(move || {
+        let git = |args: &[&str]| run_git(&shell, &root, args).map(|o| o.trim().to_owned());
+        let base = git(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .or_else(|_| git(&["rev-parse", "--abbrev-ref", "origin/HEAD"]));
+        // 比べる先が無いのは失敗ではない（区画を出さないだけ）。
+        let Ok(base) = base else { return Ok(None) };
+        if base.is_empty() || base.starts_with('-') {
+            return Ok(None);
+        }
+        let Ok(merge_base) = git(&["merge-base", &base, "HEAD"]) else {
+            return Ok(None);
+        };
+        let head = git(&["rev-parse", "HEAD"])?;
+        if !is_sha(&merge_base) || !is_sha(&head) {
+            return Ok(None);
+        }
+        let files = if merge_base == head {
+            Vec::new()
+        } else {
+            let out = run_git(
+                &shell,
+                &root,
+                &["diff", "--name-status", "-M", &merge_base, &head],
+            )?;
+            parse_name_status(&out)
+        };
+        Ok(Some(UnpushedFiles {
+            base,
+            merge_base,
+            head,
+            files,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// 2 つのコミットのあいだの 1 ファイルの差分（#758。未 push の範囲の行から開く diff タブ）。
+/// **リネームは元の名前も pathspec に足す**（`git_diff` と同じ。片側だけだと新規追加に見える、#306）。
+#[tauri::command]
+pub async fn git_diff_range(
+    root: String,
+    shell: ShellConfig,
+    base: String,
+    head: String,
+    path: String,
+    orig_path: Option<String>,
+    // 空白の違いを無視するか（#453、`IGNORE_SPACE`）。
+    ignore_space: bool,
+) -> Result<String, String> {
+    if !is_sha(&base) || !is_sha(&head) {
+        return Err(format!("invalid commit id: {base}..{head}"));
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut args = vec!["diff", "-M"];
+        if ignore_space {
+            args.push(IGNORE_SPACE);
+        }
+        args.extend([base.as_str(), head.as_str(), "--", path.as_str()]);
+        args.extend(orig_path.as_deref());
+        run_git(&shell, &root, &args).map(truncate_diff)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2480,6 +2575,20 @@ u AA N... 000000 100644 100644 100644 h1 h2 h3 both added.txt
         assert_eq!(st.staged[2].path, "copy.txt");
         // 通常の `1 ` 行は 9 フィールドのまま。
         assert_eq!(st.staged[3].path, "plain.txt");
+    }
+
+    #[test]
+    fn parses_name_status_with_renames() {
+        // `git diff --name-status -M` の形（#758）。リネームは元の名前が先。
+        let out = "M\tsrc/a.ts\nR087\told name.md\tnew name.md\nA\tdocs/b.md\n\n";
+        let files = parse_name_status(out);
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[0].path, "src/a.ts");
+        assert_eq!(files[0].status, "M");
+        assert_eq!(files[1].path, "new name.md");
+        assert_eq!(files[1].status, "R");
+        assert_eq!(files[1].orig_path.as_deref(), Some("old name.md"));
+        assert_eq!(files[2].path, "docs/b.md");
     }
 
     #[test]

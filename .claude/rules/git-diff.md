@@ -50,7 +50,8 @@ pathspec・`--follow`・`NO_SHOW_SIGNATURE`）は `git.md`。
   ボタン列を隠さない（`prominent`。画像はプレビューで開くので、戻る入口が見えないと気付けない）
 - **左右の中身は差分の出どころから決まる**（`lib/diffSource.ts` の `diffSides`。省略行の展開の
   `loadNewSide` も同じ規則の `newSideSource` を使う）。作業ツリーの差分は index → 作業ツリー、
-  ステージ済みは HEAD → index、コミットは親（`<hash>^`）→ そのコミット。**変更前は元の名前で引く**
+  ステージ済みは HEAD → index、コミットは親（`<hash>^`）→ そのコミット、未 push の範囲（#758）は
+  `baseRev`（分岐点）→ `commitHash`（取った時点の HEAD）。**変更前は元の名前で引く**
   （`parseRename` のヘッダ、無ければ `origPath`。コミットの差分は `origPath` を持たない）
 - **「無い」は差分のヘッダで決める**（`diffParser.ts` の `parseFileHeader` の `new file mode` /
   `deleted file mode` と `untracked`）。取りに行って失敗したから無い、とすると、読めなかっただけの

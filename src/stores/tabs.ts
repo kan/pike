@@ -1215,6 +1215,8 @@ export const useTabStore = defineStore('tabs', () => {
     root: string
     diff: string
     commitHash?: string
+    /** 範囲の差分の変更前の側（#758、`DiffTab.baseRev`）。`commitHash` と一緒に渡す。 */
+    baseRev?: string
     staged?: boolean
     untracked?: boolean
     origPath?: string
@@ -1229,6 +1231,7 @@ export const useTabStore = defineStore('tabs', () => {
         t.kind === 'diff' &&
         t.filePath === options.filePath &&
         t.commitHash === options.commitHash &&
+        t.baseRev === options.baseRev &&
         t.staged === options.staged &&
         t.projectId === ownerProjectId.value,
     )
@@ -1250,7 +1253,12 @@ export const useTabStore = defineStore('tabs', () => {
     }
     const id = genId()
     const fileName = basename(options.filePath)
-    const title = options.commitHash ? `${fileName} (${options.commitHash.slice(0, 7)})` : `${fileName} (diff)`
+    const short = (rev: string) => rev.slice(0, 7)
+    const title = options.commitHash
+      ? options.baseRev
+        ? `${fileName} (${short(options.baseRev)}..${short(options.commitHash)})`
+        : `${fileName} (${short(options.commitHash)})`
+      : `${fileName} (diff)`
     pushTab({
       id,
       kind: 'diff',
@@ -1260,6 +1268,7 @@ export const useTabStore = defineStore('tabs', () => {
       root: options.root,
       diff: options.diff,
       commitHash: options.commitHash,
+      baseRev: options.baseRev,
       staged: options.staged,
       untracked: options.untracked,
       origPath: options.origPath,

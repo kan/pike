@@ -758,6 +758,9 @@ export default {
   'git.noCommits': 'No commits',
   'git.staged': 'Staged ({count})',
   'git.changes': 'Changes ({count})',
+  'git.unpushed': 'Unpushed ({base}) ({count})',
+  'git.unpushedHint':
+    'Files changed by commits not yet pushed: the diff from the merge base with {base} to HEAD (compared with {base} as of the last fetch)',
   'git.conflicts': 'Conflicts ({count})',
   'git.conflictCount': '{count} conflict(s)',
   'git.conflictTake': 'Take {label}',
@@ -883,6 +886,8 @@ export default {
   'git.aheadInfo': '{count} commit(s) ahead of remote',
   'git.behindInfo': '{count} commit(s) behind remote',
   'git.listView': 'List',
+  'git.treeView': 'View as Tree',
+  'git.flatView': 'View as List',
   'git.graphView': 'Graph',
   'git.graphResize': 'Drag to resize the graph (double-click to reset)',
   // Commit tab (#374)

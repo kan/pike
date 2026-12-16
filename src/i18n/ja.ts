@@ -756,6 +756,9 @@ export default {
   'git.noCommits': 'コミットなし',
   'git.staged': 'ステージ済み ({count})',
   'git.changes': '変更 ({count})',
+  'git.unpushed': '未 push（{base}）({count})',
+  'git.unpushedHint':
+    'まだ push していないコミットで変わったファイル。{base} との分岐点から HEAD までの差分です（最後に fetch した時点の {base} と比べます）',
   'git.conflicts': 'コンフリクト ({count})',
   'git.conflictCount': 'コンフリクト {count} 件',
   'git.conflictTake': '{label} を採用',
@@ -881,6 +884,8 @@ export default {
   'git.aheadInfo': 'リモートより {count} コミット先行',
   'git.behindInfo': 'リモートより {count} コミット遅延',
   'git.listView': 'リスト',
+  'git.treeView': 'ディレクトリのツリーで表示',
+  'git.flatView': 'パスの一覧で表示',
   'git.graphView': 'グラフ',
   'git.graphResize': 'ドラッグでグラフの幅を変更（ダブルクリックで元に戻す）',
   // コミットタブ（#374）

@@ -475,6 +475,11 @@ export type DiffTab = {
    */
   root: string
   commitHash?: string
+  /**
+   * 範囲の差分の変更前の側（#758。未 push のコミットの区画から開いたもの）。**`commitHash` と
+   * 対で使う**: 変更後の側が `commitHash`、変更前の側がこれで、無ければ `commitHash` の親。
+   */
+  baseRev?: string
   staged?: boolean
   /**
    * 取り直すときに `git diff` へ渡すもの（#321）。**作業ツリーの diff は開いたあとも変わる**
