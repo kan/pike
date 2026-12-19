@@ -1,6 +1,7 @@
 ---
 paths:
   - "src-tauri/src/pty/**"
+  - "src-tauri/src/wsl_health.rs"
   - "src/components/tabs/TerminalTab.vue"
   - "src/components/AgentSessionsMenu.vue"
   - "src/composables/usePtyRouter.ts"
@@ -8,6 +9,7 @@ paths:
   - "src/composables/useCopyOnSelect.ts"
   - "src/composables/useImagePaste.ts"
   - "src/composables/useAgentMenu.ts"
+  - "src/composables/useWslRecovery.ts"
   - "src/lib/terminalLinks.ts"
 ---
 
@@ -122,6 +124,28 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
   - ドットと同じく、**タブを出した直後 500ms のベルでは鳴らさない**（描き直しで TUI が鳴らすもの）。猶予の起点 `lastActivatedAt` は **mount の時刻から始める**: 最初から見えているタブ（セッションの復元、#469 で移ってきたシェル）では見える／見えないの watcher が発火しないので、0 から始めると最初の描画のベルで鳴る
   - **裏のタブ・別のプロジェクトのターミナルでも鳴らす**（Windows Terminal と同じ）。見えているかで絞らない
   - `system_beep` が同期の `fn` なのは、Tauri が同期のコマンドをメインスレッドで動かし、`NSBeep`（AppKit）の要件をそれで満たすため
+
+## WSL が固まったとき（#769）
+
+検出と `wsl --shutdown` は `src-tauri/src/wsl_health.rs`、確認と画面の取り直しは
+`composables/useWslRecovery.ts`。判断の理由は 2 つのファイルの doc にある。ここには、ほかを触る人が
+守る規則だけ置く。
+
+- **`types.rs` の `wait_with_timeout` の第 1 引数には `wsl_health::target_of(&cmd)` を渡す**（時間切れが
+  確認のきっかけになる）。`None` を渡すのは、確かめたくない理由があるときだけ。今は `pty/busy.rs` が
+  そうで、上限が 3 秒と短く、混んでいるだけでも切れるため
+- **時間切れを「固まった」と読まない。** 時間切れのあとで `true` を走らせ、それも返らないときだけ
+  知らせる
+- **`wsl_health.rs` の `suspect` から `AppHandle` に届かせない**（イベントの送り口の doc。
+  `just test` の exe が起動しなくなる）
+- **開き直しは `tabStore.respawnTerminal`。webview をリロードしない**（未保存の編集と、Windows の
+  シェルのターミナルを失う）。タブの id は変えず、`TabPane` の `key` だけを変えてコンポーネントを作り直す。
+  **`TerminalTab.vue` の `await` のあとでタブの状態を書くときは、先に `terminal` が null でないかを見る**
+  （開き直したあとに戻ってきた古いコンポーネントが、新しいシェルのタブを書き換える）
+- **`closeOnExit` のタブは開き直さない**（タスクや clone を、頼まれていないのにもう一度走らせる）
+- **エージェントのタブで走らせる行は `lib/agents.ts` の `respawnCommandFor` が決める。** 利用者が自分で
+  抜けたエージェント（`agentLeft`）は起こさない。この印は mod の報告が届く環境でしか立たないので、
+  届かない環境では、抜けたあとのタブでもエージェントを再開する
 
 ## プログラムの状態（OSC 7501、#711）
 

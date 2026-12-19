@@ -62,6 +62,7 @@ pike/
 │       ├── http.rs            # 外部ホストへの取得の共通部（クライアント使い回し・上限付き読み）
 │       ├── page_title.rs      # 貼り付けた URL のページタイトル取得（Markdown リンク、#241）
 │       ├── pike_path.rs       # ターミナルのシェルから pike.exe が見つかるかの検査（#717）
+│       ├── wsl_health.rs      # WSL が固まったことの検出と `wsl --shutdown` での再起動（#769）
 │       ├── portable.rs        # ポータブル版の判定・データの置き場・identifier・パスの相対化（#451）
 │       ├── favicon.rs         # ブラウザのタブに出すサイトのアイコンの取得（#400）
 │       ├── remote_image.rs    # 承認済みホストの画像取得（Markdown プレビュー、#239）
@@ -283,6 +284,7 @@ pike/
 │   │   ├── useChildWebview.ts # 子 webview の位置合わせ・隠す・閉じる（#399。ブラウザのタブと HTML / Vue のプレビューで共有）
 │   │   ├── usePreviewRefresh.ts # 子 webview のプレビューをディスクの変化で描き直す段取り（HTML #399 と Vue #397 で共有）
 │   │   ├── useDragAndDrop.ts  useEditorInfo.ts  useImagePaste.ts
+│   │   ├── useWslRecovery.ts  # WSL が固まったときの再起動の確認と、そのあとの画面の取り直し（#769）
 │   │   ├── useOutlineSource.ts  useUpdater.ts  useTerminalInject.ts
 │   │   ├── usePreviewFind.ts # プレビューの検索（#360。数え直しと移動の契機）
 │   │   ├── useTerminalPeek.ts # 別プロジェクトのターミナルを外から覗く口（#319）

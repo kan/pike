@@ -22,6 +22,7 @@ import { dockerLogRouter } from './composables/useDockerLogRouter'
 import { type FsChangeEntry, fsWatcher, isRecentlySaved } from './composables/useFsWatcher'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 import { ptyRouter } from './composables/usePtyRouter'
+import { initWslRecovery } from './composables/useWslRecovery'
 import { useI18n } from './i18n'
 import { AGENTS } from './lib/agents'
 import { clearAliasCache } from './lib/jumpTo/resolveImport'
@@ -294,7 +295,15 @@ onMounted(async () => {
   // エージェントの入力待ちの通知（#265）もここで受け始める。届くのは PTY が上がった
   // あとだが、ルーター群と同じく「このウィンドウ宛てのイベントの受け口」なので隣に置く。
   // エージェントの状態（#437）も同じ配送で届く。
-  await Promise.all([ptyRouter.init(), dockerLogRouter.init(), fsWatcher.init(), initAgentNotice(), initAgentRun()])
+  // WSL が固まった知らせと再起動の経過（#769）も、ターミナルを開く前に受け始める。
+  await Promise.all([
+    ptyRouter.init(),
+    dockerLogRouter.init(),
+    fsWatcher.init(),
+    initAgentNotice(),
+    initAgentRun(),
+    initWslRecovery(),
+  ])
 
   // 別のウィンドウからプロジェクトが移ってきた（#469）。**起動の続きより前に張る**: このあと
   // プロジェクトの復元を待つあいだに知らせが来ると、荷物が Rust に預けられたまま残り、

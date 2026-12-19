@@ -212,9 +212,23 @@ const stop = () => enqueue(doStop)
  * いるあいだに押された 1 回がここで落ちる。
  */
 function restart() {
+  return startAgain(false)
+}
+
+/**
+ * WSL を再起動したあとの張り直し（#769）。**監視が動いていることになっていても張り直す**:
+ * `inotifywait` は WSL と一緒に死んでいて、その知らせ（`fs_watch_failed`）がまだ届いて
+ * いないだけのことがある。
+ */
+function recover() {
+  return startAgain(true)
+}
+
+/** `restart` と `recover` の実体。`evenIfRunning` が偽なら、動いている監視には触らない。 */
+function startAgain(evenIfRunning: boolean) {
   return enqueue(async () => {
     const target = lastTarget
-    if (!target || currentWatcherId.value) return
+    if (!target || (currentWatcherId.value && !evenIfRunning)) return
     await doStart(target.shell, target.root)
     if (currentWatcherId.value) for (const h of restartHandlers) h()
   })
@@ -306,6 +320,7 @@ export const fsWatcher = {
   start,
   stop,
   restart,
+  recover,
   onDirChange,
   onFileChange,
   onRestart,

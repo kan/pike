@@ -32,6 +32,7 @@ import { openFileTarget } from '../../composables/useCliOpen'
 import { useShortcutsModal } from '../../composables/useShortcutsModal'
 import { useTabDrag } from '../../composables/useTabDrag'
 import { isLiveTerminal, type LiveTerminal } from '../../composables/useTerminalInject'
+import { isWslShell, restartWslManually } from '../../composables/useWslRecovery'
 import { useI18n } from '../../i18n'
 import { canResolveDroppedPaths, resolveDroppedPaths } from '../../lib/dropPaths'
 import { pickAndOpenFile } from '../../lib/openFile'
@@ -948,6 +949,13 @@ onUnmounted(() => {
       <div class="context-menu-separator" />
       <button @click="registerCwd(contextTab)">
         {{ t('project.registerCwd') }}
+      </button>
+    </template>
+    <!-- グローバルモードにはコマンドパレットが無いので、WSL の再起動（#769）はここからも出す。 -->
+    <template v-if="contextTab.kind === 'terminal' && isWslShell(contextTab.shell)">
+      <div class="context-menu-separator" />
+      <button @click="restartWslManually(); closeContextMenu()">
+        {{ t('wsl.restart') }}
       </button>
     </template>
     <template v-if="contextTabPath">

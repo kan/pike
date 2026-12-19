@@ -96,6 +96,7 @@ mod vue_preview;
 pub mod wait;
 mod watcher;
 mod window_geom;
+mod wsl_health;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1755,6 +1756,7 @@ pub fn run() {
             // ログはインストール版でも書く（#415）。先頭に置くのは、この後の `log::warn!`
             // （トレイの作成失敗など）も拾うため。失敗しても起動は続ける（理由は `app_log::init`）。
             app_log::init(app.handle(), standalone);
+            wsl_health::init(app.handle());
             // 同梱の Claude Code の mod を書き出す（#437）。ターミナルを開くより前に要る。
             agent_mod::install(&app.config().identifier);
             if let Some(state) = app.try_state::<docker::DockerState>() {
@@ -2069,6 +2071,8 @@ pub fn run() {
             tray_set_close_to_tray,
             window_set_backdrop,
             bell::system_beep,
+            wsl_health::wsl_check,
+            wsl_health::wsl_restart,
             elevate::is_elevated,
             portable::portable_info,
             elevate::open_elevated_terminal,

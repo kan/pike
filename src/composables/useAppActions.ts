@@ -25,6 +25,7 @@ import { openMoveProjectMenu } from './useMoveProjectMenu'
 import { useOutlineSource } from './useOutlineSource'
 import { useShortcutsModal } from './useShortcutsModal'
 import { type LiveTerminal, resolveTargetTerminal } from './useTerminalInject'
+import { restartWslManually } from './useWslRecovery'
 
 /**
  * 新しいターミナルのシェルと cwd。プロジェクトを持たないウィンドウは設定の `globalShell`
@@ -269,6 +270,7 @@ export function useAppActions(): Record<AppActionId, () => void> & {
       }
     },
     newTerminal: () => openTerminal(),
+    restartWsl: restartWslManually,
     newFile: () => tabStore.addBlankEditorTab(),
     /**
      * **タブが尽きたら何もしない（#301）。** ウィンドウを閉じてよいかを決めるのはここでは

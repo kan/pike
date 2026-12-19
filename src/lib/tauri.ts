@@ -209,6 +209,16 @@ export async function detectWslDistros(): Promise<string[]> {
   return invoke<string[]>('detect_wsl_distros')
 }
 
+/** WSL が応答するかを確かめさせる（#769）。応答が無ければ `wsl_unresponsive` が届く。 */
+export async function wslCheck(distro: string | null): Promise<void> {
+  return invoke('wsl_check', { distro })
+}
+
+/** `wsl --shutdown` で再起動する（#769）。すぐ戻り、経過は `wsl_restart` で全ウィンドウに届く。 */
+export async function wslRestart(distro: string | null): Promise<void> {
+  return invoke('wsl_restart', { distro })
+}
+
 // Project — last project persistence
 
 /** 前回開いていたウィンドウ 1 つぶん（#264）。`held` は保持していたプロジェクト。 */

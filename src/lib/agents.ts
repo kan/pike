@@ -244,6 +244,30 @@ export function restoreCommandFor(
   return { command: resumeCommandFor(command) ?? command }
 }
 
+/**
+ * WSL の再起動で止まったターミナルを開き直すとき（#769）に走らせる行。素のシェルなら undefined。
+ *
+ * 固定タブのセッション復元（`restoreCommandFor`）と違い、**手で起動したエージェントも再開する**。
+ * あちらは次に Pike を開いたときの話で、こちらはさっきまで動いていたものを戻すため。同じ理由で、
+ * 利用者が自分で抜けたもの（`agentLeft`）は、起動行があっても走らせない。
+ *
+ * セッションが分からなければ、ボタンから走らせた行（`launchedCommand`）を先に見る。開いたときの
+ * 行（`autoStart`）より新しい。
+ */
+export function respawnCommandFor(tab: {
+  autoStart?: string
+  agentSession?: AgentSessionRef
+  launchedCommand?: string
+  agentLeft?: boolean
+}): { command: string; session?: AgentSessionRef } | undefined {
+  if (tab.agentLeft) return undefined
+  const { agentSession: session } = tab
+  const launch = session
+    ? (tab.autoStart ?? agentById(session.agent)?.launch[0]?.command)
+    : (tab.launchedCommand ?? tab.autoStart)
+  return launch ? restoreCommandFor(launch, session) : undefined
+}
+
 // biome-ignore lint/suspicious/noControlCharactersInRegex: 制御文字そのものを探している
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
 

@@ -214,9 +214,11 @@ fn probe_stdout(cmd: &mut std::process::Command, label: &'static str) -> String 
         return String::new();
     };
     let pid = child.id();
-    crate::types::wait_with_timeout(pid, PROBE_TIMEOUT, label, move || child.wait_with_output())
-        .map(|out| crate::types::into_lossy_string(out.stdout))
-        .unwrap_or_default()
+    crate::types::wait_with_timeout(None, pid, PROBE_TIMEOUT, label, move || {
+        child.wait_with_output()
+    })
+    .map(|out| crate::types::into_lossy_string(out.stdout))
+    .unwrap_or_default()
 }
 
 /// 判定用の子プロセスを起こし、終了コードを返す。
@@ -232,9 +234,12 @@ fn probe_exit_code(cmd: &mut std::process::Command, label: &'static str) -> Opti
         .spawn()
         .ok()?;
     let pid = child.id();
-    crate::types::wait_with_timeout(pid, PROBE_TIMEOUT, label, move || child.wait_with_output())
-        .ok()
-        .and_then(|out| out.status.code())
+    // 上限が短く、WSL が混んでいるだけでも切れるので、固まったかの確認（#769）にはつなげない。
+    crate::types::wait_with_timeout(None, pid, PROBE_TIMEOUT, label, move || {
+        child.wait_with_output()
+    })
+    .ok()
+    .and_then(|out| out.status.code())
 }
 
 /// 判定プロセスの待ち時間。タブを閉じる操作を人が待つので短く。

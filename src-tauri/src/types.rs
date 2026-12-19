@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+use crate::wsl_health;
 /// `lpwstr_propvariant` の戻り値。シグネチャに出るぶんだけここで受ける（中で使う型は
 /// 関数の中で `use` する）。
 #[cfg(windows)]
@@ -1073,9 +1075,10 @@ pub(crate) fn spawn_with_timeout(
     label: &str,
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
+    let wsl = wsl_health::target_of(&cmd);
     let child = spawn_piped(cmd, label)?;
     let pid = child.id();
-    wait_with_timeout(pid, timeout, label, move || child.wait_with_output())
+    wait_with_timeout(wsl, pid, timeout, label, move || child.wait_with_output())
 }
 
 /// `spawn_capped_lines` の結果。
@@ -1116,6 +1119,7 @@ pub fn spawn_capped_lines<T: Send + 'static>(
     cap: usize,
     parse: impl FnMut(&str) -> Option<T> + Send + 'static,
 ) -> Result<CappedRun<T>, String> {
+    let wsl = wsl_health::target_of(&cmd);
     let mut child = spawn_piped(cmd, label)?;
     let pid = child.id();
     let stdout = child
@@ -1129,7 +1133,7 @@ pub fn spawn_capped_lines<T: Send + 'static>(
 
     let stderr_thread = std::thread::spawn(move || drain_stderr(stderr));
 
-    wait_with_timeout(pid, DEFAULT_TIMEOUT, label, move || {
+    wait_with_timeout(wsl, pid, DEFAULT_TIMEOUT, label, move || {
         // 読みで失敗しても後始末は必ず通す。`?` で抜けると、殺さないまま `Child` を drop
         // することになり、子とスレッドが残る。
         let read = read_capped(stdout, cap, parse);
@@ -1354,6 +1358,7 @@ pub fn run_with_stdin(
     cmd.stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(Stdio::piped());
+    let wsl = wsl_health::target_of(&cmd);
     let mut child = cmd.spawn().map_err(RunError::Spawn)?;
     let pid = child.id();
     if let Some(mut stdin) = child.stdin.take() {
@@ -1362,7 +1367,7 @@ pub fn run_with_stdin(
         // なる）。答えは終了コードで分かる。
         let _ = stdin.write_all(input.as_bytes());
     }
-    let output = wait_with_timeout(pid, timeout, label, move || child.wait_with_output())
+    let output = wait_with_timeout(wsl, pid, timeout, label, move || child.wait_with_output())
         .map_err(RunError::Wait)?;
     Ok((
         output.status.code().unwrap_or(-1),
@@ -1391,7 +1396,11 @@ impl std::fmt::Display for RunError {
 /// Run a closure in a background thread with a timeout.
 /// If the timeout expires, the process tree rooted at `pid` is killed via `taskkill`.
 /// Used by both `ShellConfig::run_with_timeout` and `fs::write_bytes`.
+///
+/// `wsl` は `wsl_health::target_of` の答え。時間切れになったら、WSL が固まっていないかを
+/// 裏で確かめる（#769）。確かめなくてよい呼び出しは `None` を渡す。
 pub fn wait_with_timeout<T: Send + 'static>(
+    wsl: Option<Option<String>>,
     pid: u32,
     timeout: Duration,
     label: &str,
@@ -1422,10 +1431,19 @@ pub fn wait_with_timeout<T: Send + 'static>(
                     .stderr(Stdio::null())
                     .status();
             });
+            if let Some(distro) = wsl {
+                wsl_health::suspect(distro);
+            }
             // この綴りはフロントの `lib/gitErrors.ts` が `timeout` の案内を出すために見ている（#436）。
+            // Rust で見分けるときは `is_timeout` を使う。
             Err(format!("{label} timed out after {}s", timeout.as_secs()))
         }
     }
+}
+
+/// `wait_with_timeout`（と、同じ綴りで返す `db` の `exec_drain`）の時間切れのエラーか。
+pub fn is_timeout(error: &str) -> bool {
+    error.contains("timed out after")
 }
 
 /// Canonicalize a Windows-style path for case-insensitive comparison: forward

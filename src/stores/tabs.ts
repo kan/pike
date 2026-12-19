@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import { ptyRouter } from '../composables/usePtyRouter'
 import { t } from '../i18n'
-import type { AgentSessionRef } from '../lib/agents'
+import { type AgentSessionRef, respawnCommandFor } from '../lib/agents'
 import { displayHost, formatLineRange } from '../lib/format'
 import { MANUAL_INDEX } from '../lib/manual'
 import { basename, normalizeSep, toRelativePath } from '../lib/paths'
@@ -652,6 +652,36 @@ export const useTabStore = defineStore('tabs', () => {
     const tab = tabs.value.find((t) => t.id === tabId)
     if (tab?.kind !== 'terminal') return
     tab.launchedCommand = command
+    tab.agentLeft = false
+  }
+
+  /** 利用者がエージェントを自分で抜けたかを覚える（#769。`TerminalTab.agentLeft`）。 */
+  function setAgentLeft(tabId: string, left: boolean) {
+    const tab = terminalById(tabId)
+    if (!tab) return
+    tab.agentLeft = left
+    // 抜けたエージェントの起動行は、もう「いま動いているもの」ではない。
+    if (left) tab.launchedCommand = undefined
+  }
+
+  /**
+   * 止まったターミナルを、同じタブのまま新しいシェルで開き直す（#769。WSL の再起動のあと）。
+   * エージェントのタブは続きから再開する（`respawnCommandFor`）。
+   *
+   * **1 回きりのコマンドのタブ（`closeOnExit`）は開き直さない。** タスクや clone を、頼まれて
+   * いないのにもう一度走らせることになる。
+   */
+  function respawnTerminal(tabId: string) {
+    const tab = terminalById(tabId)
+    if (!tab || tab.closeOnExit) return
+    tab.restore = respawnCommandFor(tab)
+    tab.ptyId = null
+    tab.exitCode = undefined
+    tab.agentRun = undefined
+    tab.programStatus = undefined
+    tab.programAlert = undefined
+    tab.awaitingInput = undefined
+    tab.respawns = (tab.respawns ?? 0) + 1
   }
 
   /**
@@ -1819,6 +1849,8 @@ export const useTabStore = defineStore('tabs', () => {
     setProgramStatus,
     terminalById,
     setLaunchedCommand,
+    setAgentLeft,
+    respawnTerminal,
     setAgentSession,
     clearAllAwaiting,
     awaitingProjectIds,

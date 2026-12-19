@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- WSL が固まって応答しなくなったときに、再起動するかを確認するようにした。再起動が終わると、WSL のターミナルを開き直し、Git の状態・ファイルツリー・開いているファイルを読み直す。コマンドパレットと、WSL のターミナルのタブの右クリックメニューの「WSL を再起動」からも実行できる (#769)
+
 ### Changes
 
 - 依存ライブラリを更新した（semver）

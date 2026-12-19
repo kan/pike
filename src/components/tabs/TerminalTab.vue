@@ -18,6 +18,7 @@ import { useProgramStatus } from '../../composables/useProgramStatus'
 import { ptyRouter } from '../../composables/usePtyRouter'
 import { markTerminalOutput, registerTerminalPeek, unregisterTerminalPeek } from '../../composables/useTerminalPeek'
 import { attachUrlLinks } from '../../composables/useTerminalUrlLinks'
+import { awaitsWslRestart, reportSilentTerminal } from '../../composables/useWslRecovery'
 import { useI18n } from '../../i18n'
 import { ringBell } from '../../lib/bell'
 import { isMacHost, isWindowsHost } from '../../lib/host'
@@ -986,8 +987,12 @@ onMounted(async () => {
         // a command that ran but failed (a clone that could not authenticate).
         const aliveFor = Date.now() - spawnedAt
         const keep = tab.keepOnError && code !== 0
-        if (!tab.pinned && !keep && aliveFor >= SPAWN_GRACE_PERIOD_MS) {
-          setTimeout(() => tabStore.closeTab(props.tabId), 1000)
+        // WSL の再起動（#769）で止まったターミナルは、終わったあとに開き直すので閉じない。
+        if (!tab.pinned && !keep && aliveFor >= SPAWN_GRACE_PERIOD_MS && !awaitsWslRestart(props.tabId)) {
+          setTimeout(() => {
+            // 待っているあいだに再起動が始まった、または開き直しが済んだ（このコンポーネントは破棄済み）。
+            if (terminal && !awaitsWslRestart(props.tabId)) tabStore.closeTab(props.tabId)
+          }, 1000)
         }
       }
     },
@@ -1030,13 +1035,17 @@ onMounted(async () => {
       spawnStalled = true
       logFrontend('warn', `[pty] spawn ${spawnLabel}: no response after ${SPAWN_STALL_MS}ms`)
       terminal?.write(`${t('terminal.spawnWaiting')}\r\n`)
+      reportSilentTerminal(spawnOpts.shell)
     }, SPAWN_STALL_MS)
     try {
       await ptySpawn(id, cols, rows, spawnOpts)
     } catch (e) {
       ptyRouter.unregister(id)
       spawningId = null
-      terminal?.write(`\r\n${t('terminal.failedSpawn', { error: String(e) })}\r\n`)
+      // 待っているあいだに閉じられたか、開き直された（#769）。開き直したタブは同じ id なので、
+      // ここで失敗を記録すると新しいシェルのほうに付く。
+      if (!terminal) return
+      terminal.write(`\r\n${t('terminal.failedSpawn', { error: String(e) })}\r\n`)
       // -1 indicates spawn failure so the badge distinguishes it from a real exit code
       tabStore.reportExit(props.tabId, -1)
       return
@@ -1073,6 +1082,7 @@ onMounted(async () => {
     outputWatchdog = setTimeout(() => {
       outputWatchdog = null
       logFrontend('warn', `[pty] ${spawnLabel}: no output ${NO_OUTPUT_MS}ms after spawn (pty=${spawnedPtyId})`)
+      reportSilentTerminal(spawnOpts.shell)
     }, NO_OUTPUT_MS)
   }
 
