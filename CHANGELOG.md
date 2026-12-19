@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-19
+
 ### Features
 
 - WSL が固まって応答しなくなったときに、再起動するかを確認するようにした。再起動が終わると、WSL のターミナルを開き直し、Git の状態・ファイルツリー・開いているファイルを読み直す。コマンドパレットと、WSL のターミナルのタブの右クリックメニューの「WSL を再起動」からも実行できる (#769)
@@ -2145,6 +2147,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.81.0]: https://github.com/kan/pike/releases/tag/v0.81.0
 [0.80.0]: https://github.com/kan/pike/releases/tag/v0.80.0
 [0.79.0]: https://github.com/kan/pike/releases/tag/v0.79.0
 [0.78.0]: https://github.com/kan/pike/releases/tag/v0.78.0
