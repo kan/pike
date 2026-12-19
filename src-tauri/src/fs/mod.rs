@@ -2,6 +2,7 @@ pub mod large;
 mod pieces;
 
 use crate::types::{ShellConfig, bash_quote, git_args, wait_with_timeout};
+use crate::wsl_health;
 use base64::Engine as _;
 use encoding_rs::Encoding;
 use serde::Serialize;
@@ -760,8 +761,9 @@ pub fn read_text(shell: &ShellConfig, path: &str) -> Result<Option<String>, Stri
 
 /// Feed `bytes` to a bash script's stdin inside the distro (WSL only).
 fn pipe_to_bash(shell: &ShellConfig, script: &str, bytes: &[u8]) -> Result<(), String> {
-    let mut child = shell
-        .command("bash", &["-c", script])
+    let mut cmd = shell.command("bash", &["-c", script]);
+    let wsl = wsl_health::target_of(&cmd);
+    let mut child = cmd
         .stdin(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
@@ -771,6 +773,7 @@ fn pipe_to_bash(shell: &ShellConfig, script: &str, bytes: &[u8]) -> Result<(), S
     let bytes_owned = bytes.to_vec();
 
     let status = wait_with_timeout(
+        wsl,
         pid,
         std::time::Duration::from_secs(30),
         "write",

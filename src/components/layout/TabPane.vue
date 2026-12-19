@@ -83,6 +83,15 @@ function componentOf(tab: Tab): unknown {
   return TAB_COMPONENTS[tab.kind]
 }
 
+/**
+ * タブの中身の `key`。ターミナルを開き直す（#769、`tabStore.respawnTerminal`）と変わり、
+ * コンポーネントごと作り直される。`v-memo` は `key` の違う vnode を使い回さないので、
+ * memo の鍵に足す必要は無い。
+ */
+function contentKey(tab: Tab): string {
+  return tab.kind === 'terminal' ? `${tab.id}:${tab.respawns ?? 0}` : tab.id
+}
+
 const { t } = useI18n()
 const tabStore = useTabStore()
 const projectStore = useProjectStore()
@@ -236,7 +245,7 @@ function resetSplit() {
     <template v-if="teleportReady">
       <Teleport
         v-for="tab in tabStore.tabs"
-        :key="tab.id"
+        :key="contentKey(tab)"
         v-memo="[paneTarget(tab), tabStore.isTabVisible(tab.id), componentOf(tab)]"
         :to="paneTarget(tab)"
       >

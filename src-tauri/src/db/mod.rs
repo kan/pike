@@ -20,9 +20,10 @@ pub mod sql;
 
 use crate::docker::{DockerState, get_docker};
 use crate::types::{
-    DEFAULT_TIMEOUT, STDERR_KEEP_MAX, ShellConfig, WSL_EXTRA_PATH, truncate_chars,
+    DEFAULT_TIMEOUT, STDERR_KEEP_MAX, ShellConfig, WSL_EXTRA_PATH, is_timeout, truncate_chars,
     wait_with_timeout,
 };
+use crate::wsl_health;
 use bollard::Docker;
 use bollard::container::LogOutput;
 use bollard::exec::{CreateExecOptions, StartExecResults};
@@ -781,13 +782,14 @@ fn run_shell<S: Sink>(
         } else {
             Stdio::null()
         });
+    let wsl = wsl_health::target_of(&cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Outcome::Missing(sink)),
         Err(e) => return Err(format!("Failed to run {client}: {e}")),
     };
     let pid = child.id();
-    let (code, stderr, sink, sink_err) = wait_with_timeout(pid, timeout, client, move || {
+    let (code, stderr, sink, sink_err) = wait_with_timeout(wsl, pid, timeout, client, move || {
         let stderr = child.stderr.take();
         let stderr_thread =
             std::thread::spawn(move || stderr.map(drain_stderr_keep).unwrap_or_default());
@@ -1184,7 +1186,7 @@ pub async fn db_update(
         .await
         .map_err(|e| {
             // 待ちの上限（`wait_with_timeout` / `exec_drain` の `... timed out after Ns`）。
-            if e.contains("timed out after") {
+            if is_timeout(&e) {
                 EDIT_TIMEOUT.to_owned()
             } else {
                 e

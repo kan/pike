@@ -25,7 +25,7 @@ import { computed, ref } from 'vue'
 import { t } from '../i18n'
 import en from '../i18n/en'
 import type { MenuAction, SidebarPanel } from '../types/tab'
-import { isMacHost } from './host'
+import { isMacHost, isWindowsHost } from './host'
 import { chordLabel, matchParsedChord, parseChord, toAccelerator } from './keys'
 
 /**
@@ -66,6 +66,8 @@ export interface AppActionDef {
   labelKey?: keyof typeof en
   /** プロジェクトが要る（グローバルモードのウィンドウでは出さない）。 */
   needsProject?: true
+  /** Windows でだけパレットに出す（WSL に関わるもの）。 */
+  windowsOnly?: true
   /**
    * このアクションが開くサイドバーパネル。**使えるかの判定に使う**
    * （`composables/usePanelAvailability.ts`。ここでストアを読むと循環するので、
@@ -97,6 +99,8 @@ export const APP_ACTIONS = [
   // 今見せているプロジェクトを別のウィンドウへ移す（#469）。行き先はメニューで選ぶ。
   { id: 'moveProject', palette: 'project', labelKey: 'project.moveToWindow', needsProject: true },
   { id: 'newTerminal', palette: 'terminal' },
+  // `wsl --shutdown` で再起動する（#769）。固まったと判定されたときの確認を断ったあとの入口でもある。
+  { id: 'restartWsl', palette: 'terminal', labelKey: 'wsl.restart', windowsOnly: true },
   { id: 'fontIncrease', palette: 'view' },
   { id: 'fontDecrease', palette: 'view' },
   { id: 'fontReset', palette: 'view' },
@@ -176,6 +180,7 @@ export function paletteActions(): {
 }[] {
   return APP_ACTIONS.flatMap((a) => {
     if (!('palette' in a)) return []
+    if ('windowsOnly' in a && !isWindowsHost) return []
     const key = labelKeyOf(a)
     const categoryKey = PALETTE_CATEGORY_KEYS[a.palette]
     return [

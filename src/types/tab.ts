@@ -393,12 +393,22 @@ export type TerminalTab = {
    */
   launchedCommand?: string
   /**
+   * 利用者がエージェントを自分で抜けて、シェルに戻っているか（#769）。WSL の再起動のあとで、
+   * 閉じた会話を開き直さないために見る。報告の届く環境でしか立たない。**保存には載せない。**
+   */
+  agentLeft?: boolean
+  /**
    * 注入のあと、このターミナルへ DOM のフォーカスを渡してほしいという合図（#355）。
    * `EditorTab.reloadRequested` と同じ形の時刻で、**値そのものに意味は無い**
    * （押し直しても必ず変わることだけが要る）。立てるのは `tabStore.focusTerminal`。
    */
   focusRequested?: number
   exitCode?: number | null
+  /**
+   * シェルを開き直した回数（#769）。`TabPane` の `key` に入っていて、増えるとコンポーネントごと
+   * 作り直される。増やすのは `tabStore.respawnTerminal`。保存には載せない。
+   */
+  respawns?: number
 }
 
 export type EditorTab = {

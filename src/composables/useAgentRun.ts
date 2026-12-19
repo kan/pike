@@ -52,6 +52,7 @@ function applyState(report: AgentStateReport) {
   if (tab.agentRun?.phase === 'waiting' && report.state !== 'waiting') tabStore.markTabAwaiting(tab.id, false)
   const run = nextRun(tab.agentRun, report)
   tabStore.setAgentRun(tab.id, run)
+  tabStore.setAgentLeft(tab.id, report.state === 'ended' && report.left)
   rememberSession(tab, run, report)
 }
 

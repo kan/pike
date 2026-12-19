@@ -751,6 +751,18 @@ export default {
     'このプロジェクトは Windows の種別のまま WSL のフォルダを開いています。WSL の中で行われた変更は検出できません（Windows 側からの変更だけが届きます）。プロジェクトの設定で WSL に変えてください。',
   'watcher.other': 'ファイル監視が止まりました。',
   'watcher.restart': '再開',
+  // WSL の再起動（#769）
+  'wsl.unresponsive': 'WSL が応答していません。固まっている可能性があります。WSL を再起動しますか？',
+  'wsl.restartConfirm': 'WSL を再起動しますか？',
+  'wsl.restartWarning':
+    'wsl --shutdown を実行します。ほかのアプリで使っているものも含めて、すべてのディストリビューションと、その中で動いているもの（ターミナル、Docker Desktop のコンテナなど）が止まります。WSL の中で保存していない作業は失われます。\n\n再起動が終わると、Pike は WSL のターミナルを開き直し、画面を更新します。Pike のエディタの未保存の変更は残ります。',
+  'wsl.restarting': 'WSL を再起動しています…',
+  'wsl.restarted': 'WSL を再起動しました',
+  'wsl.restartFailed':
+    'WSL を再起動できませんでした。\n{error}\n\nコマンドパレットか、WSL のターミナルのタブの右クリックの「WSL を再起動」で、もう一度試せます。直らないときは Windows を再起動してください。',
+  'wsl.bootFailed':
+    'WSL を止めましたが、起動を確認できませんでした。\n{error}\n\nWSL のターミナルは開き直しました。使えないときは Windows を再起動してください。',
+  'wsl.restart': 'WSL を再起動',
 
   // Git Panel
   'git.noProject': 'プロジェクトが選択されていません',

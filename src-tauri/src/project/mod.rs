@@ -252,6 +252,7 @@ pub async fn detect_wsl_distros() -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?;
     let pid = child.id();
     let output = crate::types::wait_with_timeout(
+        Some(None),
         pid,
         std::time::Duration::from_secs(10),
         "wsl --list",

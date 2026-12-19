@@ -1,7 +1,37 @@
 // 固定タブを復元するときのコマンドの決め方（#437）。`just test-ts` で走る（`tsx --test`、node:test）。
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { restoreCommandFor } from '../src/lib/agents.ts'
+import { respawnCommandFor, restoreCommandFor } from '../src/lib/agents.ts'
+
+describe('respawnCommandFor', () => {
+  const agentSession = { agent: 'claude', id: '0b5c' } as const
+
+  it('素のシェルでは何も走らせない', () => {
+    assert.equal(respawnCommandFor({}), undefined)
+  })
+
+  it('手で起動したエージェントも、分かっているセッションで再開する', () => {
+    assert.deepEqual(respawnCommandFor({ agentSession }), { command: 'claude --resume 0b5c', session: agentSession })
+  })
+
+  it('起動行があれば、固定タブの復元と同じ行にする', () => {
+    assert.deepEqual(respawnCommandFor({ autoStart: 'claude' }), { command: 'claude --continue' })
+    assert.deepEqual(respawnCommandFor({ autoStart: 'claude --model opus', agentSession }), {
+      command: 'claude --model opus',
+    })
+  })
+
+  it('報告の無いエージェントは、ボタンから走らせた行で再開する', () => {
+    assert.deepEqual(respawnCommandFor({ launchedCommand: 'codex' }), { command: 'codex resume --last' })
+    assert.deepEqual(respawnCommandFor({ autoStart: 'claude', launchedCommand: 'codex' }), {
+      command: 'codex resume --last',
+    })
+  })
+
+  it('自分で抜けたエージェントは起こさない', () => {
+    assert.equal(respawnCommandFor({ autoStart: 'claude', agentLeft: true }), undefined)
+  })
+})
 
 describe('restoreCommandFor', () => {
   const session = { agent: 'claude', id: '0b5c' } as const

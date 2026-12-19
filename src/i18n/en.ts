@@ -753,6 +753,18 @@ export default {
     'This project opens a WSL folder but is set to a Windows platform. Changes made inside WSL cannot be detected — only changes made from Windows arrive. Switch the project to WSL in its settings.',
   'watcher.other': 'File watching stopped.',
   'watcher.restart': 'Restart',
+  // Restarting WSL (#769)
+  'wsl.unresponsive': 'WSL is not responding and may be frozen. Restart WSL?',
+  'wsl.restartConfirm': 'Restart WSL?',
+  'wsl.restartWarning':
+    "This runs wsl --shutdown. Every distribution stops, including ones other apps are using, along with everything running inside them (terminals, Docker Desktop containers, and so on). Unsaved work inside WSL is lost.\n\nWhen the restart finishes, Pike reopens its WSL terminals and refreshes the window. Unsaved changes in Pike's editor are kept.",
+  'wsl.restarting': 'Restarting WSL…',
+  'wsl.restarted': 'WSL restarted',
+  'wsl.restartFailed':
+    'Could not restart WSL.\n{error}\n\nYou can try again with "Restart WSL" in the command palette or in the right-click menu of a WSL terminal tab. If that does not help, restart Windows.',
+  'wsl.bootFailed':
+    'WSL was stopped, but Pike could not confirm that it started again.\n{error}\n\nThe WSL terminals have been reopened. If they do not work, restart Windows.',
+  'wsl.restart': 'Restart WSL',
 
   // Git Panel
   'git.noProject': 'No project selected',
