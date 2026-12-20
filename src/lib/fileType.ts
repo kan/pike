@@ -120,6 +120,10 @@ export const FILE_TYPE_LABELS = {
   pgsql: 'PostgreSQL',
   sqlite: 'SQLite',
   lua: 'Lua',
+  // 証明を書く言語（#771 / #772）。AnTT は Rattle の契約と証明を書く言語。
+  lean: 'Lean',
+  rt: 'Rattle',
+  antt: 'AnTT',
   sh: 'Shell',
   bash: 'Shell',
   zsh: 'Shell',

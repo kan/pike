@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - WSL が固まって応答しなくなったときに、再起動するかを確認するようにした。再起動が終わると、WSL のターミナルを開き直し、Git の状態・ファイルツリー・開いているファイルを読み直す。コマンドパレットと、WSL のターミナルのタブの右クリックメニューの「WSL を再起動」からも実行できる (#769)
+- **Lean 4（`.lean`）のシンタックスハイライトに対応した**：Markdown のコードブロックでも、`lean` か `lean4` と書けば色が付きます (#771)
+- **Rattle（`.rt`）と AnTT（`.antt`）のシンタックスハイライトに対応した**：Anthropic が公開した、証明付きのプログラムを書く言語です。Rattle の契約の中身は AnTT の式として色付けします (#772)
 
 ### Changes
 

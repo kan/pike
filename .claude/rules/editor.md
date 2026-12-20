@@ -18,6 +18,7 @@ paths:
   - "src/lib/fileType.ts"
   - "src/lib/languages.ts"
   - "src/lib/templateModes.ts"
+  - "src/lib/proofModes.ts"
   - "src/lib/fileIcons.ts"
   - "src/lib/openFile.ts"
   - "src/stores/fileTree.ts"
@@ -133,6 +134,11 @@ CodeMirror 6 のエディタ、ファイルツリー、保存、マクロと整�
     - **`.blade.php` は `fileTypeKey` の `SUFFIX_KEYS`（後ろ 2 セグメント）で拡張子より先に拾う**。最後の拡張子で引くと PHP になる
     - Smarty は **`{` の直後が空白ならタグにしない**（Smarty 3 の auto_literal）。埋め込んだ JS / CSS の波括弧を拾わないため。`.tpl` を Smarty に当てたのは #409 での判断（他のエンジンも使う拡張子）
     - Haml / Slim は対象外（HTML への埋め込みではなくインデントで構造を表す形で、専用のモードが要る。#409 で見送り）
+  - **Lean 4 / Rattle / AnTT は自前の StreamParser（`lib/proofModes.ts`、#771 / #772）。** 語彙の出典と判断の実体はあのファイルの doc が正本
+    - **Lean のパッケージ（`@exercism/codemirror-lang-lean`）に替えないこと。** 文法だけを import しても補完のコードが落ちず、JS が約 88KB 増え、使わない補完の索引（約 5.2MB）まで同梱される（1.1.1 で実測）。Raku のパッケージにこの問題は無い（約 77KB、余分なチャンクなし。0.5.0 で実測）
+    - **Rattle は `lang-rust` に載せない。** 契約（`requires` / `ensures` / `ghost` など）の `{ }` の中身は Rust ではなく AnTT の式なので、そこだけ AnTT のモードに渡す。戻る場所は波括弧の深さで決める
+    - Lean のタクティクは位置でも見る。`left` / `next` / `cases` のような語は普通の名前にも使われるため
+    - アウトラインと定義ジャンプは持たない
   - **CSV / TSV は列ごとに色を変える（#461。`lib/csvMode.ts` の StreamParser）。** VS Code の
     Rainbow CSV と同じ見せ方で、判断の実体はあのファイルの doc が正本
     - **専用のパレットを持たず、列の番号をテーマの既存のタグへ割り当てる**（`COLUMN_TAGS` の
