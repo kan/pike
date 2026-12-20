@@ -34,6 +34,7 @@ import { raku } from 'codemirror-lang-raku'
 import { rst } from 'codemirror-lang-rst'
 import { csvMode } from './csvMode'
 import { type FileTypeKey, fileTypeLabel } from './fileType'
+import { antt, lean, rattle } from './proofModes'
 import { blade, erb, smarty, twig, xslate } from './templateModes'
 
 function legacy(mode: Parameters<typeof StreamLanguage.define>[0]): LanguageSupport {
@@ -90,6 +91,8 @@ const FENCE_ALIASES: Record<string, string> = table({
   kotlin: 'kt',
   docker: 'dockerfile',
   make: 'makefile',
+  lean4: 'lean',
+  rattle: 'rt',
 })
 
 /**
@@ -250,6 +253,10 @@ const EXT_MAP = table({
   pgsql: () => legacy(pgSQL),
   sqlite: () => legacy(sqlite),
   lua: () => legacy(lua),
+  // 証明を書く言語（#771 / #772）。モードは自前（Lean のパッケージを使わない理由もあちら）。
+  lean: () => legacy(lean),
+  rt: () => legacy(rattle),
+  antt: () => legacy(antt),
   dockerfile: () => legacy(dockerFile),
   makefile: () => legacy(shell),
   mk: () => legacy(shell),

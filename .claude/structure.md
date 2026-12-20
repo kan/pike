@@ -344,6 +344,7 @@ pike/
 │   │   ├── gitGraph.ts  gitRemote.ts  gitignore.ts  diffParser.ts  diffExpand.ts  diffSearch.ts  languages.ts  mermaid.ts  popupPosition.ts
 │   │   ├── csvMode.ts         # CSV / TSV の列ごとの色分け（Rainbow CSV と同じ見せ方、#461）
 │   │   ├── templateModes.ts   # テンプレートエンジンのハイライト（HTML に区切りの内側だけ別モードを差し込む、#409）
+│   │   ├── proofModes.ts      # Lean 4 / Rattle / AnTT のハイライト（#771 / #772）
 │   │   ├── frontmatter.ts  frontmatterParse.ts  # Markdown フロントマターの範囲検出 / 値のパース（#229）
 │   │   ├── markdownFootnotes.ts  # プレビューの脚注（marked 拡張、#241）
 │   │   ├── markdownGfm.ts     # プレビューの marked を組む（要る block 拡張ごとにインスタンス。3 つのプレビューで共有、#482）
