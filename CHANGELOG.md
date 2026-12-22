@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- Windows と macOS のプロジェクトで、ブランチの切り替えやビルドなどで多数のファイルが一度に変わると、一部の変更がファイルツリー・エディタ・差分に反映されないことがあったのを直した。変更の通知があふれたときは、表示しているものを取り直す (#789)
+
 ### Changes
 
 - 依存ライブラリを更新した（tauri、codemirror、marked、notify、rustls、tokio ほか）

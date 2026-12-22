@@ -187,7 +187,7 @@ function onRestart(payload: WslRestartPayload) {
 
 /**
  * プロジェクトの画面を取り直す。監視を張り直すと、ファイルツリー・エディタ・プレビューが
- * `fsWatcher.onRestart` の道で読み直す。編集中のタブは警告バーが出るだけで、中身は残る。
+ * `fsWatcher.onResync` の道で読み直す。編集中のタブは警告バーが出るだけで、中身は残る。
  */
 function refreshProject() {
   void useGitStore()

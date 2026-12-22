@@ -423,7 +423,8 @@ export type EditorTab = {
   /** View mode to open the tab in (e.g. 'preview' when opened from a Markdown link). */
   initialViewMode?: 'edit' | 'split' | 'preview'
   reloadRequested?: number
-  externalChange?: 'modified' | 'deleted'
+  /** `check` は「変わったかもしれない」（#789）。タブがディスクと比べて、変わっていれば残り 2 つと同じに扱う。 */
+  externalChange?: 'modified' | 'deleted' | 'check'
   /** File does not exist on disk yet (opened as a blank new file); cleared on first save. */
   isNewFile?: boolean
 }

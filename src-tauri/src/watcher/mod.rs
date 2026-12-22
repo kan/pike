@@ -31,6 +31,13 @@ pub struct FsChangedPayload {
     pub changed_files: Vec<FsChangeEntry>,
 }
 
+/// 通知の一部を取りこぼした（#789）。何が変わったかは分からない。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsMissedPayload {
+    pub watcher_id: String,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FsChangeEntry {
@@ -176,6 +183,7 @@ struct EventBuffer {
     files: HashMap<String, ChangeKind>,
     last_event: Instant,
     first_event: Instant,
+    missed: MissedNotice,
 }
 
 impl EventBuffer {
@@ -186,6 +194,7 @@ impl EventBuffer {
             files: HashMap::new(),
             last_event: now,
             first_event: now,
+            missed: MissedNotice::default(),
         }
     }
 
@@ -219,6 +228,38 @@ impl EventBuffer {
     }
 }
 
+/// 通知を取りこぼした知らせ（`Event::need_rescan`、#789）を 1 回の `fs_missed` にまとめる。
+///
+/// **監視の対象外（`node_modules` / `target` など）への書き込みでもあふれる**ので、`npm install` や
+/// ビルドのあいだは続けて届く。フロントの取り直しは安くないので、止んでから 1 回だけ送る。
+/// 止まないときは `MAX` ごとに送る。
+#[derive(Default)]
+struct MissedNotice {
+    /// まだ送っていない知らせの、最初と最後の時刻。
+    pending: Option<(Instant, Instant)>,
+}
+
+impl MissedNotice {
+    const QUIET: Duration = Duration::from_secs(1);
+    const MAX: Duration = Duration::from_secs(10);
+
+    fn note(&mut self, now: Instant) {
+        let first = self.pending.map_or(now, |(first, _)| first);
+        self.pending = Some((first, now));
+    }
+
+    /// 送るときが来ていれば、溜めたぶんを消して `true`。
+    fn take_due(&mut self, now: Instant) -> bool {
+        let due = self.pending.is_some_and(|(first, last)| {
+            now.duration_since(last) >= Self::QUIET || now.duration_since(first) >= Self::MAX
+        });
+        if due {
+            self.pending = None;
+        }
+        due
+    }
+}
+
 fn event_kind_to_change(kind: &EventKind) -> Option<ChangeKind> {
     match kind {
         EventKind::Create(_) => Some(ChangeKind::Create),
@@ -240,9 +281,10 @@ fn spawn_flush_thread(
             if *stop_flag.lock().unwrap() {
                 break;
             }
-            let payload = {
+            let (payload, missed) = {
                 let mut buf = buffer.lock().unwrap();
-                if buf.should_flush() { buf.take() } else { None }
+                let payload = if buf.should_flush() { buf.take() } else { None };
+                (payload, buf.missed.take_due(Instant::now()))
             };
             if let Some((dirs, files)) = payload {
                 let _ = app.emit(
@@ -251,6 +293,14 @@ fn spawn_flush_thread(
                         watcher_id: watcher_id.clone(),
                         changed_dirs: dirs,
                         changed_files: files,
+                    },
+                );
+            }
+            if missed {
+                let _ = app.emit(
+                    "fs_missed",
+                    FsMissedPayload {
+                        watcher_id: watcher_id.clone(),
                     },
                 );
             }
@@ -338,6 +388,11 @@ fn start_native_watcher(
                     return;
                 }
             };
+            // **種別とパスで絞るより前に見る**（#789）。取りこぼしの知らせは種別が `Other` で、
+            // Windows ではパスも持たないので、下の絞り込みに回すと消える。
+            if event.need_rescan() {
+                buffer_cb.lock().unwrap().missed.note(Instant::now());
+            }
             let kind = match event_kind_to_change(&event.kind) {
                 Some(k) => k,
                 None => return,
@@ -510,14 +565,44 @@ fn start_wsl_watcher(
 
 #[cfg(test)]
 mod tests {
-    use super::{WatchFailReason, classify_watch_failure};
+    use super::{MissedNotice, WatchFailReason, classify_watch_failure};
+    use std::time::{Duration, Instant};
+
+    /// 続けて届いた取りこぼしの知らせは、止んでから 1 回だけ送ること。
+    #[test]
+    fn missed_notice_fires_once_after_a_quiet_period() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut missed = MissedNotice::default();
+        assert!(!missed.take_due(at(0)));
+        missed.note(at(0));
+        missed.note(at(800));
+        assert!(!missed.take_due(at(1_500)));
+        assert!(missed.take_due(at(1_800)));
+        assert!(!missed.take_due(at(60_000)));
+    }
+
+    /// 止まないときも、上限の間隔で送ること。
+    #[test]
+    fn missed_notice_fires_during_a_long_burst() {
+        let start = Instant::now();
+        let mut missed = MissedNotice::default();
+        let fired: Vec<u64> = (0..=250)
+            .map(|i| i * 100)
+            .filter(|&ms| {
+                let now = start + Duration::from_millis(ms);
+                missed.note(now);
+                missed.take_due(now)
+            })
+            .collect();
+        assert_eq!(fired, [10_000, 20_100]);
+    }
 
     /// `/` 区切りの root でも、通知のパスがファイルツリーの綴り（root ＋ `\` ＋名前）で届くこと。
     #[cfg(windows)]
     #[test]
     fn keeps_the_root_spelling_the_file_tree_compares() {
         use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-        use std::time::{Duration, Instant};
 
         let dir = std::env::temp_dir().join(format!("pike-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
