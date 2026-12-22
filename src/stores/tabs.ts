@@ -32,6 +32,7 @@ import type {
   ShellType,
   Tab,
   TabOwner,
+  TerminalExit,
   TerminalTab,
 } from '../types/tab'
 import {
@@ -282,7 +283,8 @@ export const useTabStore = defineStore('tabs', () => {
   function pushTab(tab: Tab) {
     tabs.value.push({
       ...tab,
-      projectId: isSingletonTab(tab.kind) ? null : ownerProjectId.value,
+      // 渡されるのは `pike run`（#787）だけ。呼び出し元のターミナルと同じ持ち主にする。
+      projectId: isSingletonTab(tab.kind) ? null : (tab.projectId ?? ownerProjectId.value),
       // 置き場も同じ理由でここで決める（#308）。開いたタブはフォーカスのあるペインに入る。
       pane: tab.pane ?? focusedPane.value,
     })
@@ -330,11 +332,20 @@ export const useTabStore = defineStore('tabs', () => {
     pane?: PaneId
     /** セッションの復元で、今回だけ `autoStart` の代わりに走らせるもの（#437）。 */
     restore?: TerminalTab['restore']
+    /** 持ち主。省略＝今見せているプロジェクト。 */
+    projectId?: string | null
+    pikeRun?: boolean
+    returnTo?: string
+    /** 選ばずに足す（見ているタブもフォーカスも動かさない）。 */
+    background?: boolean
   }): string {
     const id = options?.id ?? genId()
     pushTab({
       id,
       pane: options?.pane,
+      projectId: options?.projectId,
+      pikeRun: options?.pikeRun,
+      returnTo: options?.returnTo,
       restore: options?.restore,
       kind: 'terminal',
       title: options?.title ?? 'Shell',
@@ -346,21 +357,28 @@ export const useTabStore = defineStore('tabs', () => {
       cwd: options?.cwd,
       shell: options?.shell,
     })
-    activeTabId.value = id
+    if (!options?.background) activeTabId.value = id
     return id
   }
 
   // Completion callbacks registered by runCommandTab, keyed by tab id. Fired
   // (once) by reportExit so callers never have to know how a terminal tab
   // records its exit.
-  const exitHandlers = new Map<string, (code: number) => void>()
+  const exitHandlers = new Map<string, (exit: TerminalExit) => void>()
+
+  /** 終わりを待っている呼び出し側に 1 回だけ伝える。**タブを一覧から外す経路は必ず通す**。 */
+  function settleExit(id: string, exit: TerminalExit) {
+    const handler = exitHandlers.get(id)
+    exitHandlers.delete(id)
+    handler?.(exit)
+  }
 
   /** Run a one-off command in a terminal tab: title == command by default, the
    *  shell exits when the command does, and the tab closes with it. The shared
    *  "run this command" contract for the task runner, docker compose and project
    *  clone. `keepOnError` holds the tab open when the command fails, so the
    *  error stays readable. `onExit` fires with the command's exit code, or with
-   *  -1 if the tab is closed first. */
+   *  -1 if the shell never started or the tab is closed first. */
   function runCommandTab(
     command: string,
     cwd: string | undefined,
@@ -375,24 +393,62 @@ export const useTabStore = defineStore('tabs', () => {
       cwd,
       shell,
     })
-    if (opts?.onExit) exitHandlers.set(id, opts.onExit)
+    const onExit = opts?.onExit
+    if (onExit) {
+      exitHandlers.set(id, (exit) => {
+        // 渡した先でプロセスは続いているので、終わったことにはしない。
+        if (exit !== 'moved') onExit(typeof exit === 'number' ? exit : -1)
+      })
+    }
     return id
   }
 
-  /** Record a terminal's exit code (-1 = spawn failure) and notify any waiter. */
-  function reportExit(id: string, code: number) {
+  /**
+   * ターミナル `caller` から頼まれたコマンドを走らせる（`pike run`、#787）。`runCommandTab` と
+   * 違い、**打鍵の行き先を動かさない**: 頼んだのは走っているプログラムで、利用者はその横で
+   * 別のことを打っているかもしれない。
+   *
+   * 置き場は、呼び出し元が左のペインに見えていて、打鍵の行き先も左なら右のペイン（分割して
+   * いなければ開く）。それ以外（呼び出し元が隠れている・右にある、利用者が右で作業している）は、
+   * 呼び出し元と同じペインに選ばずに足す。気付かせるのは呼び出し側（`usePikeRun`）。
+   */
+  function runCommandBeside(
+    caller: Tab,
+    command: string,
+    cwd: string,
+    shell: ShellType,
+    onExit: (exit: TerminalExit) => void,
+  ): string {
+    const beside = isTabVisible(caller.id) && paneOf(caller) === 'left' && focusedPane.value === 'left'
+    if (beside && !split.value) openEmptyRight()
+    const id = addTerminalTab({
+      title: command,
+      autoStart: command,
+      closeOnExit: true,
+      keepOnError: true,
+      pikeRun: true,
+      returnTo: (beside && activeByPane.value.right) || undefined,
+      cwd,
+      shell,
+      projectId: caller.projectId,
+      pane: beside ? 'right' : (caller.pane ?? 'left'),
+      background: true,
+    })
+    exitHandlers.set(id, onExit)
+    if (beside) activeByPane.value.right = id
+    return id
+  }
+
+  /** Record a terminal's exit code (a failed spawn shows as -1) and notify any waiter. */
+  function reportExit(id: string, exit: number | 'spawn') {
     const tab = tabs.value.find((t) => t.id === id)
     if (tab?.kind === 'terminal') {
-      tab.exitCode = code
+      tab.exitCode = exit === 'spawn' ? -1 : exit
       // シェルごと終わったら、エージェントのセッションも無い（#437。`session.end` の
       // 知らせは、kill された claude からは届かないことがある）。
       tab.agentRun = undefined
     }
-    const handler = exitHandlers.get(id)
-    if (handler) {
-      exitHandlers.delete(id)
-      handler(code)
-    }
+    settleExit(id, exit)
   }
 
   /**
@@ -453,9 +509,9 @@ export const useTabStore = defineStore('tabs', () => {
     const hadRight = rightHasTabs()
     tabs.value.splice(idx, 1)
     untitledContent.delete(id)
-    // Closing before the command finished still resolves the waiter (-1, the
-    // same code a failed spawn reports) so nothing waits on a gone tab.
-    reportExit(id, -1)
+    // Closing before the command finished still resolves the waiter, so nothing
+    // waits on a gone tab.
+    settleExit(id, 'closed')
 
     if (tab.kind === 'editor') {
       await signalWaitAndCloseWindow(tab.path)
@@ -468,7 +524,8 @@ export const useTabStore = defineStore('tabs', () => {
       // **`activeTabId` ではなくペインの選択に書く**（#308）。フォーカスの無いペインの
       // タブを閉じただけで打鍵の行き先が動くと、閉じたのとは別の場所へ文字が入る。
       const list = tabsIn(pane)
-      activeByPane.value[pane] = list[Math.min(paneIdx, list.length - 1)]?.id ?? null
+      const back = tab.kind === 'terminal' && list.find((t) => t.id === tab.returnTo)
+      activeByPane.value[pane] = (back || list[Math.min(paneIdx, list.length - 1)])?.id ?? null
     }
     collapseIfRightEmptied(hadRight)
   }
@@ -1395,7 +1452,7 @@ export const useTabStore = defineStore('tabs', () => {
       }
     }
 
-    dropTabs((t) => toClose.includes(t))
+    dropTabs((t) => toClose.includes(t), 'closed')
 
     if (shouldClose) {
       await getCurrentWindow()
@@ -1408,10 +1465,13 @@ export const useTabStore = defineStore('tabs', () => {
   /**
    * タブを一覧から外して、選択と分割を整える。**後始末（PTY・確認）は呼び出し側**:
    * 閉じる（`closeTabs`）と、別のウィンドウへ渡す（`detachProjectTabs`、#469）が通る。
+   * どちらかを `exit` で受け、コマンドの終わりを待っている呼び出し側に伝える。
    */
-  function dropTabs(gone: (tab: Tab) => boolean) {
+  function dropTabs(gone: (tab: Tab) => boolean, exit: 'closed' | 'moved') {
     const hadRight = rightHasTabs()
-    tabs.value = tabs.value.filter((tab) => !gone(tab))
+    const dropped = tabs.value.filter(gone)
+    tabs.value = tabs.value.filter((tab) => !dropped.includes(tab))
+    for (const tab of dropped) settleExit(tab.id, exit)
     // 選択が消えたペインだけ選び直す（#308。生きていれば `reselect` が据え置く）。
     for (const pane of PANES) reselect(pane)
     collapseIfRightEmptied(hadRight)
@@ -1551,14 +1611,11 @@ export const useTabStore = defineStore('tabs', () => {
     for (const tab of tabs.value) {
       if (!ids.has(tab.id)) continue
       untitledContent.delete(tab.id)
-      // 終了を待っている呼び出し側（`runCommandTab` の `onExit`）は、このウィンドウに残る。
-      // プロセスは続いているので、終わったことにはせず待ちだけを外す。
-      exitHandlers.delete(tab.id)
       if (tab.kind !== 'terminal') continue
       markTerminalHandedOff(tab.id)
       if (tab.ptyId) ptyRouter.unregister(tab.ptyId)
     }
-    dropTabs((tab) => ids.has(tab.id))
+    dropTabs((tab) => ids.has(tab.id), 'moved')
     activeByProject.delete(projectId)
     lastTerminalByProject.delete(projectId)
   }
@@ -1623,17 +1680,22 @@ export const useTabStore = defineStore('tabs', () => {
   function toggleSplit() {
     if (split.value) return closeSplit()
 
-    for (const tab of visibleTabs.value) {
-      if (tab.pane === 'right') tab.pane = 'left'
-    }
-    split.value = true
-    activeByPane.value.right = null
+    openEmptyRight()
     // **開いたら中身まで決める。** 空のペインだけ出しても、そこから何を出すかを
     // もう一度選ばせることになる。入口を足す人が同じ後追いを書き写さずに済むよう、
     // 「送る」までをこの 1 本に入れてある。
     const send = activeByPane.value.left
     if (send) moveTabToPane(send, 'right')
     else focusedPane.value = 'right'
+  }
+
+  /** 空の右ペインを開く。何を出すかは呼び出し側が続けて決める（`toggleSplit` の doc）。 */
+  function openEmptyRight() {
+    for (const tab of visibleTabs.value) {
+      if (tab.pane === 'right') tab.pane = 'left'
+    }
+    split.value = true
+    activeByPane.value.right = null
   }
 
   /** 分割を閉じ、見ていたタブを左の選択に引き継ぐ（右が空で見ていなければ左の選択のまま）。 */
@@ -1713,7 +1775,8 @@ export const useTabStore = defineStore('tabs', () => {
     const sessionTabs: SessionTabDef[] = visibleTabs.value
       .filter(
         (t): t is Tab & (TerminalTab | EditorTab | BrowserTab) =>
-          t.kind === 'terminal' || t.kind === 'editor' || t.kind === 'browser',
+          // `pike run`（#787）のタブは残さない。頼んだプログラムはもう待っていない。
+          (t.kind === 'terminal' && !t.pikeRun) || t.kind === 'editor' || t.kind === 'browser',
       )
       .map((t): SessionTabDef => {
         const base = { id: t.id, kind: t.kind, title: t.title, pinned: t.pinned, pane: t.pane }
@@ -1802,6 +1865,7 @@ export const useTabStore = defineStore('tabs', () => {
     terminalForProject,
     addTerminalTab,
     runCommandTab,
+    runCommandBeside,
     reportExit,
     addEditorTab,
     editorTabToReuse,

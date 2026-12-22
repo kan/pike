@@ -21,8 +21,10 @@
  * **色は落とす**（`translateToString` はプレーンテキスト）。色まで出すには 2 つ目の
  * xterm を起こすか、セルごとの属性を読んで HTML を組むことになり、「チラ見」に対して
  * 高すぎる。
+ *
+ * `unwrap` は、幅で折り返した行をつなぐ（`pike run --output`、#787）。
  */
-export type TerminalSnapshot = (lines: number) => string[]
+export type TerminalSnapshot = (lines: number, unwrap?: boolean) => string[]
 
 /**
  * チラ見のポップアップ（`TerminalPeekPopup.vue`）が `defineExpose` で出す口。呼ぶ側は
@@ -63,8 +65,8 @@ export function markTerminalOutput(tabId: string): void {
 }
 
 /** 直近の出力。覗く口が無ければ空（タブが閉じた直後など）。 */
-export function peekTerminal(tabId: string, lines: number): string[] {
-  return sources.get(tabId)?.(lines) ?? []
+export function peekTerminal(tabId: string, lines: number, unwrap?: boolean): string[] {
+  return sources.get(tabId)?.(lines, unwrap) ?? []
 }
 
 /** 最後に出力が届いた時刻。まだ一度も出ていなければ `null`。 */

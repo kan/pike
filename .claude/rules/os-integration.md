@@ -4,6 +4,7 @@ paths:
   - "src-tauri/src/lib.rs"
   - "src-tauri/src/cli.rs"
   - "src-tauri/src/wait.rs"
+  - "src-tauri/src/run.rs"
   - "src-tauri/src/elevate.rs"
   - "src-tauri/src/pike_path.rs"
   - "src-tauri/src/autostart.rs"
@@ -13,6 +14,9 @@ paths:
   - "src/App.vue"
   - "src/composables/useCliOpen.ts"
   - "src/composables/useBusyExit.ts"
+  - "src/composables/usePikeRun.ts"
+  - "src/lib/pikeRun.ts"
+  - "src/lib/autoStartLine.ts"
   - "src/stores/pikePath.ts"
 ---
 
@@ -81,6 +85,15 @@ paths:
 - 二次インスタンスが WM_COPYDATA（single-instance プラグインの規約）でファイルパスを既存ウィンドウに転送、`WaitState` で wait_id ↔ (パス, ウィンドウラベル) を管理
 - エディタタブを閉じると待機中プロセスが解放され、ウィンドウも自動で閉じる。ウィンドウ破棄時の abort は**そのウィンドウが所有する wait のみ**（グローバルターミナルウィンドウの開閉が無関係な GIT_EDITOR 待機を解放しないため）
 - **ファイル引数なしの `--wait`**（素の `pike --wait` や directory 引数）は待機対象が無いため、abort イベントで即座に CLI を解放してから通常のアクション処理に回す（解放しないと CLI が永遠にブロックする）
+
+## `pike run`（端末の要るコマンドを Pike のタブで走らせる、#787）
+- 経路・終了コードの約束・渡すものの形は `src-tauri/src/run.rs` の doc が正本。受け口は `composables/usePikeRun.ts`、コマンド行と出力の組み立ては `lib/pikeRun.ts`、置き場は `tabStore.runCommandBeside`
+- **依頼を受けたら、どの道でも 1 回 `run_finish` を返す。** 返さないと、呼んだプログラム（Claude Code の Bash）がウィンドウを閉じるまで待ち続ける。タブを一覧から外す経路を足すときは `dropTabs` を通すか、`settleExit` を呼ぶ
+- **フォーカスを動かさない。** 頼んだのは走っているプログラムで、利用者はその横で打っているかもしれない
+- **知らせるのは mod のスキル**（`src-tauri/claude-mod/pike/skills/run-in-terminal/SKILL.md`）。引数や終了コードを変えたら、スキルとマニュアルの両方を直す
+  - **スキルの `description` は、先頭の 80 字だけで「いつ使うか」が伝わるように書く。** スキルの多い環境では、Claude に渡る一覧で後ろが切られる（実測）。機能の説明から始めると使う場面の部分が落ち、Claude は TTY のエラーのあとで利用者に手作業を頼む
+- **どんなコマンドでも、Ctrl+C で止めても、シェルを必ず終わらせる**（`lib/autoStartLine.ts` の `mustExit`）。終わらないと待ちが解けない。コマンドは文字列で渡してシェルに評価させる。**行にそのまま並べる形へ戻さないこと**（末尾のコメントや `&`、cmd の `if` が後ろの `exit` を巻き込む）。ほかの `closeOnExit` のタブには付けない（挙動を変えない）
+  - **自動操作で起動した Pike では、cmd と PowerShell の Ctrl+C を確かめられない。** 「Ctrl+C を無視する」印が親プロセスから引き継がれる（`SetConsoleCtrlHandler(NULL, FALSE)` を呼んだプロセスから疑似端末を起こすと確かめられる）
 
 ## Windows ジャンプリスト（タスクバー右クリック、#160）
 - タスクバーのピン留め / 実行中ボタンを右クリックしたときのメニュー（ジャンプリスト）に独自項目を差し込む。`src-tauri/src/jumplist/mod.rs`（Windows 専用、`ICustomDestinationList` COM API）

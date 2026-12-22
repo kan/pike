@@ -536,6 +536,7 @@ export default {
   'agentNotice.waiting': '{agent} is waiting for input',
   'agentNotice.idle': '{agent} is still idle',
   'agentNotice.done': '{agent} finished its turn',
+  'pikeRun.started': 'Running a command: {command}',
   'programStatus.program': 'A program',
   'programStatus.blocked': '{name} is waiting for input',
   'programStatus.done': '{name} has finished',

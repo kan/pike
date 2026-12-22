@@ -1745,6 +1745,18 @@ export async function waitPathsWaiting(paths: string[]): Promise<string[]> {
   return invoke<string[]>('wait_paths_waiting', { paths })
 }
 
+// `pike run`（#787、`run.rs`）
+
+/** 走らせられなかった、または結果が分からない理由（Rust の `RunFailure`）。 */
+export type RunFailure = 'noTerminal' | 'cwd' | 'spawn' | 'closed' | 'moved'
+
+/** 待っている CLI へ返す結果。`failure` があれば `code` は読まれない。 */
+export type RunResult = { code: number; output?: string } | { failure: RunFailure }
+
+export async function runFinish(runId: string, result: RunResult): Promise<void> {
+  return invoke('run_finish', { runId, result })
+}
+
 // Font
 
 export async function fontListMonospace(): Promise<string[]> {

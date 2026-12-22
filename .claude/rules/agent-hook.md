@@ -86,6 +86,8 @@ Claude Code と mod を止めている環境、届かないもの）。ここに
   （型定義は Claude Code が書き出す `claude-code.d.ts`。`just check` には入っていない）、
   Pike のターミナルの対話セッションでの確認。**`claude -p` では `session.measure` も
   `classic.Notification` も発火しない**（実測）ので、対話でしか確かめられない
+- **スキルも同じフォルダで配る**（`skills/`、#787。`pike run` を Claude に知らせる。
+  `os-integration.md` の「`pike run`」）。Windows だけに配る
 - **mod のファイルを足したら `agent_mod.rs` の `FILES` にも足す**（バイナリへの埋め込みなので、
   漏れると配られない）
 - レートの報告の扱い（CLI との重ね方）は `agent-usage.md`

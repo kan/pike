@@ -701,7 +701,7 @@ fn emit_state(app: &tauri::AppHandle, state: AgentState) {
 
 /// そのターミナルを持つウィンドウ。通知も状態も**ここにだけ送る**（`emit` だと
 /// 全ウィンドウが同じものを受ける）。
-fn window_of(app: &tauri::AppHandle, pty_id: &str) -> Option<String> {
+pub(crate) fn window_of(app: &tauri::AppHandle, pty_id: &str) -> Option<String> {
     use tauri::Manager;
     let state = app.try_state::<crate::pty::PtyState>()?;
     crate::pty::window_for_pty(&state, pty_id)

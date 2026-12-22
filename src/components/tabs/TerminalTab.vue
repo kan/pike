@@ -20,6 +20,7 @@ import { markTerminalOutput, registerTerminalPeek, unregisterTerminalPeek } from
 import { attachUrlLinks } from '../../composables/useTerminalUrlLinks'
 import { awaitsWslRestart, reportSilentTerminal } from '../../composables/useWslRecovery'
 import { useI18n } from '../../i18n'
+import { autoStartLine } from '../../lib/autoStartLine'
 import { ringBell } from '../../lib/bell'
 import { isMacHost, isWindowsHost } from '../../lib/host'
 // 一時的な調査用ログ（TODO「謎のバックスペース」）。原因が判明したら削除する。
@@ -63,7 +64,7 @@ import { useProjectStore } from '../../stores/project'
 import { TERM_SCROLLBAR_WIDTH, useSettingsStore } from '../../stores/settings'
 import { useStatusMessageStore } from '../../stores/statusMessage'
 import { useTabStore } from '../../stores/tabs'
-import { isPowershellFamily, runInDir, type ShellType } from '../../types/tab'
+import { isBashKind, isPowershellFamily, runInDir, type ShellType } from '../../types/tab'
 import AgentSessionsMenu from '../AgentSessionsMenu.vue'
 import FindBar from '../editor/FindBar.vue'
 import HelpButton from '../HelpButton.vue'
@@ -109,22 +110,6 @@ function hasNonAscii(s: string): boolean {
 // does not make WSL terminals root, so an admin window opening a WSL shell is
 // almost pointless (#138). Module-scoped so it fires only the first time.
 let wslElevationNoticed = false
-
-/**
- * Build the command line that runs `autoStart` in the spawned shell.
- * When `closeOnExit` is true, wraps the command so the shell exits with the
- * command's status (→ PTY closes → non-pinned tabs auto-close).
- */
-function buildAutoStartLine(autoStart: string, shellKind: string | undefined, closeOnExit?: boolean): string {
-  if (closeOnExit) {
-    if (shellKind === 'cmd') return `cls & ${autoStart} & exit /B %ERRORLEVEL%`
-    if (isPowershellFamily(shellKind)) return `cls; ${autoStart}; exit $LASTEXITCODE`
-    return `clear; ${autoStart}; exit`
-  }
-  const clearCmd = shellKind === 'cmd' || isPowershellFamily(shellKind) ? 'cls' : 'clear'
-  const chain = isPowershellFamily(shellKind) ? '; ' : ' && '
-  return clearCmd + chain + autoStart
-}
 
 const tabStore = useTabStore()
 const settingsStore = useSettingsStore()
@@ -542,8 +527,10 @@ let lastRows = 0
  * 種類は `inAltScreen`（ref）ではなく `buf.type` を見る。**呼ばれるのは覗かれた瞬間**
  * なので、そのときのバッファに直接聞くほうが、イベント越しに更新される ref を信じるより
  * ずれようがない。
+ *
+ * `unwrap` は、幅で折り返した行を 1 行につなぐ（`n` は画面の行数のまま数える）。
  */
-function peekLines(n: number): string[] {
+function peekLines(n: number, unwrap = false): string[] {
   const term = terminal
   if (!term) return []
   const buf = term.buffer.active
@@ -551,7 +538,12 @@ function peekLines(n: number): string[] {
   let end = buf.type === 'alternate' ? buf.viewportY + term.rows - 1 : buf.baseY + buf.cursorY
   while (end > 0 && text(end).trim() === '') end--
   const out: string[] = []
-  for (let y = Math.max(0, end - n + 1); y <= end; y++) out.push(text(y))
+  for (let y = Math.max(0, end - n + 1); y <= end; y++) {
+    // 次の行へ続く行は右端の空白も中身なので、落とさずにつなぐ。
+    const line = unwrap && buf.getLine(y + 1)?.isWrapped ? (buf.getLine(y)?.translateToString() ?? '') : text(y)
+    if (unwrap && out.length > 0 && buf.getLine(y)?.isWrapped) out[out.length - 1] += line
+    else out.push(line)
+  }
   return out
 }
 
@@ -987,8 +979,9 @@ onMounted(async () => {
         // a command that ran but failed (a clone that could not authenticate).
         const aliveFor = Date.now() - spawnedAt
         const keep = tab.keepOnError && code !== 0
+        const settled = aliveFor >= SPAWN_GRACE_PERIOD_MS || tab.pikeRun
         // WSL の再起動（#769）で止まったターミナルは、終わったあとに開き直すので閉じない。
-        if (!tab.pinned && !keep && aliveFor >= SPAWN_GRACE_PERIOD_MS && !awaitsWslRestart(props.tabId)) {
+        if (!tab.pinned && !keep && settled && !awaitsWslRestart(props.tabId)) {
           setTimeout(() => {
             // 待っているあいだに再起動が始まった、または開き直しが済んだ（このコンポーネントは破棄済み）。
             if (terminal && !awaitsWslRestart(props.tabId)) tabStore.closeTab(props.tabId)
@@ -1047,7 +1040,7 @@ onMounted(async () => {
       if (!terminal) return
       terminal.write(`\r\n${t('terminal.failedSpawn', { error: String(e) })}\r\n`)
       // -1 indicates spawn failure so the badge distinguishes it from a real exit code
-      tabStore.reportExit(props.tabId, -1)
+      tabStore.reportExit(props.tabId, 'spawn')
       return
     } finally {
       if (spawnWatchdog) clearTimeout(spawnWatchdog)
@@ -1106,7 +1099,7 @@ onMounted(async () => {
     // macOS では zsh になる。zsh は DEBUG トラップを実行するが `$BASH_COMMAND` を
     // 持たないので、コマンドのたびにタイトルが空文字で上書きされる。
     // （macOS で OSC 7 が動かないこと自体は `.claude/rules/platform.md` の既知の制約）
-    const isBash = tabData.shell ? tabData.shell.kind === 'wsl' || tabData.shell.kind === 'git-bash' : isWindowsHost
+    const isBash = tabData.shell ? isBashKind(tabData.shell.kind) : isWindowsHost
     const currentPtyId = ptyId
     const initLines: string[] = []
 
@@ -1136,7 +1129,8 @@ onMounted(async () => {
       const dir = tabData.restore?.session?.dir
       const { shell, cwd } = tabData
       const line = dir && shell && rootKey(dir) !== rootKey(cwd ?? '') ? runInDir(shell, dir, startLine) : startLine
-      initLines.push(buildAutoStartLine(line, shellKind, tabData.closeOnExit))
+      const { closeOnExit, pikeRun: mustExit } = tabData
+      initLines.push(autoStartLine(line, shellKind, { closeOnExit, mustExit }))
     } else if (initLines.length > 0) {
       initLines.push(clearCmd)
     }

@@ -52,6 +52,7 @@ pike/
 │       ├── font.rs            # フォント列挙（font-kit でモノスペース検出）
 │       ├── cli.rs             # CLI 引数パース・CliState・single-instance 連携
 │       ├── wait.rs            # `pike --wait`（GIT_EDITOR 連携）・WM_COPYDATA 待機管理
+│       ├── run.rs             # `pike run`（端末の要るコマンドを Pike のタブで走らせ、終了コードを返す。名前付きパイプ、#787）
 │       ├── elevate.rs         # 管理者ターミナル（--new-instance で昇格起動、#138）
 │       ├── browser.rs         # ブラウザのタブの子 webview（#368。`unstable` の `add_child`）
 │       ├── browser_nav.rs     # 子 webview の移動を WebView2 のイベントで見分ける（ユーザーの操作か・ページの中の移動か、#416。Windows のみ）
@@ -260,6 +261,7 @@ pike/
 │   │   ├── useAgentNotice.ts  # エージェントの入力待ちを受けて通知する（#265）
 │   │   ├── useAgentRun.ts  # ターミナルで動くエージェントの状態を受けてタブへ写す（#437）
 │   │   ├── useProgramStatus.ts  # OSC 7501 の報告を受けてタブの印と知らせに使う（ターミナルごと、#711）
+│   │   ├── usePikeRun.ts   # `pike run` の依頼を受けて呼び出し元の横で走らせ、結果を返す（#787）
 │   │   ├── useKeyboardShortcuts.ts  useShortcutsModal.ts  useAboutModal.ts
 │   │   ├── useAppActions.ts  # ショートカットと macOS メニューが共有する動作の実体（#254）
 │   │   ├── useAppMenu.ts     # macOS のメニューバーからの操作を受ける（#254）
@@ -297,6 +299,8 @@ pike/
 │   │   ├── largeFile.ts       # 大きなファイルビューアの行のキャッシュとスクロールの計算（#630）
 │   │   ├── bell.ts            # ターミナルの BEL の音の間引き（ウィンドウの中のタブをまたいで 1 つ、#481）
 │   │   ├── programStatus.ts   # OSC 7501（Program Status Protocol）の解析とレコードの管理（純粋な関数、#711）
+│   │   ├── autoStartLine.ts   # 開いたシェルに打ち込む行の組み立て（終了コードの引き継ぎと Ctrl+C、純粋な関数、#787）
+│   │   ├── pikeRun.ts         # `pike run` のコマンド行と、返す出力の組み立て（純粋な関数、#787）
 │   │   ├── pikeDir.ts        # .pike/ の作成と .gitignore の設置（アップロードの置き場）
 │   │   ├── jsonc.ts          # コメント付き JSON の最小パーサ（tsconfig と .vscode/settings.json）
 │   │   ├── worktreeCreate.ts # worktree の作成先の解決と、持っていくファイルのパターンの読み取り（#478）
