@@ -35,9 +35,7 @@ export interface ProgramRecord {
 }
 
 export type Osc7501 =
-  | { type: 'probe' }
-  | { type: 'clear'; id: string }
-  | { type: 'report'; id: string; record: ProgramRecord }
+  { type: 'probe' } | { type: 'clear'; id: string } | { type: 'report'; id: string; record: ProgramRecord }
 
 /**
  * 対応の確認（`OSC 7501 ; ? ST`）への返事。**報告から来たものを何も含まない**（仕様の

@@ -1724,13 +1724,7 @@ export interface CliNone {
 }
 
 export type CliAction =
-  | CliOpenFiles
-  | CliOpenDirectory
-  | CliOpenTerminal
-  | CliOpenProject
-  | CliFocusProject
-  | CliAdoptProject
-  | CliNone
+  CliOpenFiles | CliOpenDirectory | CliOpenTerminal | CliOpenProject | CliFocusProject | CliAdoptProject | CliNone
 
 export async function cliGetInitialAction(): Promise<CliAction> {
   return invoke<CliAction>('cli_get_initial_action')
