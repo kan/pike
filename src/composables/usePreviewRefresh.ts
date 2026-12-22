@@ -92,8 +92,12 @@ export function usePreviewRefresh<S extends Served>(opts: PreviewRefreshOptions<
 
   // 監視が張り直された（#433）。止まっていたあいだに何が変わったかは分からないので、
   // 範囲の中のプレビューは描き直す（範囲の外は元から保存の側が描き直している）。
-  const stopResync = fsWatcher.onRestart(() => {
-    if (covered.value) schedule()
+  // **通知の取りこぼし（#789）では、次に見せたときまで待つ。** ビルドのあいだ繰り返し届くので、
+  // その場で描き直すとページの入力やスクロール位置が何度も失われる。
+  const stopResync = fsWatcher.onResync((reason) => {
+    if (!covered.value) return
+    if (reason === 'missed') stale = true
+    else schedule()
   })
 
   onUnmounted(() => {

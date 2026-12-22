@@ -241,14 +241,22 @@ fsWatcher.onFileChange((files: FsChangeEntry[]) => {
 // 読み直しは無いファイルを空の新規ファイルとして返すので、本文も Undo の履歴も消える。
 // 削除の知らせ（`deleted`）ならバーが出るだけで、バッファは残って書き戻せる。確かめられ
 // なかったとき（WSL が落ちている等）はエディタに触らない。
-fsWatcher.onRestart(async () => {
+//
+// **通知の取りこぼし（`missed`、#789）では、エディタに中身を比べさせる**（`check`）。ビルドの
+// あいだに繰り返し届くので、上のように全部変わったものとして扱うと、変わっていないタブの Undo の
+// 履歴が消え、編集中のタブには警告バーが出続けて自動保存も止まる。診断も起こさない（`cargo check`
+// などがビルドと資源を取り合い、その書き込みでまた通知があふれる）。
+fsWatcher.onResync(async (reason) => {
   clearAliasCache()
   clearGlobalComponentsCache()
-  diagStore.triggerAutoRun()
+  if (reason !== 'missed') diagStore.triggerAutoRun()
   const paths: string[] = []
   for (const tab of tabStore.visibleTabs) {
     if (isWorktreeDiff(tab)) tab.staleAt = Date.now()
-    else if (tab.kind === 'editor' && tab.path) paths.push(tab.path)
+    else if (tab.kind === 'editor' && tab.path) {
+      if (reason === 'missed') tab.externalChange = 'check'
+      else paths.push(tab.path)
+    }
   }
   if (paths.length === 0) return
   const existing = await fsExistingPaths(projectStore.shellForIO, paths).catch(() => null)

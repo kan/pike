@@ -94,7 +94,7 @@ paths:
   - **ボタンを出す理由は `WatcherNotice.vue` の `action` が正本**。`other` と `watchLimit` は
     再開、`missingTool` はインストール、`wslUnc` は出さない（監視は動いている）。帯のボタンは
     1 つなので、理由ごとに 1 つを選ぶ
-  - **張り直したら、止まっていたあいだのぶんを取り直す**（`fsWatcher.onRestart`）。何が
+  - **張り直したら、止まっていたあいだのぶんを取り直す**（`fsWatcher.onResync`）。何が
     変わったかは分からないので、受け手がそれぞれ全部変わったものとして扱う。主な受け手は 2 つ:
     `stores/fileTree.ts`（展開中のディレクトリを `applyDirChanges` へ流し、畳んであるものは
     キャッシュを捨てる）と `App.vue`（今のプロジェクトのエディタタブに `externalChange`、
@@ -111,13 +111,29 @@ paths:
     2 本目を立て、先の 1 本が残る。`restart` は順番が来た時点で監視が動いていれば何もしない
   - **`inotify-tools` を入れた直後の張り直しも同じ道**（`installInotify` の `onExit`）。
     入れるまでのあいだの変更も届いていない
-  - HTML / Vue のプレビュー（`usePreviewRefresh`）も `onRestart` を受けて描き直す。受け手を
+  - HTML / Vue のプレビュー（`usePreviewRefresh`）も `onResync` を受けて描き直す。受け手を
     足すときは、コンポーネントの寿命のものは返り値で購読を外す（`onFileChange` と同じ）
   - **未編集のタブの読み直しは、見えていなければ見えたときまで遅らせる**（`EditorTab.vue` の
     `reloadWhenShown`。diff タブの `staleFromDisk` と同じ形）。張り直しは開いているタブ全部に
     知らせるので、その場で読むと WSL では 1 枚につき `wsl.exe` が 3 本（stat・cat・`git diff`）
     一度に立つ。**この遅延は普段の外部変更にも効く**（知らせの出所を区別していない）。
     遅らせているあいだに削除の知らせが来たら、読み直しは捨てる
+- **`notify` は通知の一部を取りこぼすことがあり、そのとき `Event::need_rescan()` の立った
+  知らせを送る（#789）。** 監視は動き続けるので帯は出さず、`fs_missed` →
+  `fsWatcher.onResync('missed')` で張り直しと同じ受け手に取り直させる
+  - **`need_rescan()` は種別とパスで絞るより前に見る。** 種別は `Other` で、Windows ではパスも
+    付かないので、絞り込みのあとに置くと黙って捨てる
+  - **対象外のディレクトリ（`node_modules` など）への書き込みでもあふれる**（絞り込みは Pike が
+    受け取ったあと）。`npm install` やビルドのあいだ続けて届くので、`MissedNotice` が止むまで
+    まとめる
+  - **エディタのタブを張り直しと同じ扱いにしない。** 立てるのは `externalChange` の `check` で、
+    `EditorTab.vue` の `checkAgainstDisk` がディスクの中身と比べ、変わっていたときだけ
+    `modified` / `deleted` にする。比べずに `modified` を立てると、変わっていないタブの Undo の
+    履歴が消え、編集中のタブでは警告バーが出続けて自動保存が止まる
+  - **HTML / Vue のプレビューは次に見せたときに描き直し、診断は起こさない。** 前者はページの入力や
+    スクロール位置が失われ、後者は `cargo check` などの書き込みでまた通知があふれる
+  - 更新時刻では比べない（開いたときの更新時刻を持っていない）
+  - WSL（`inotifywait`）のあふれは扱っていない
 - **Windows の種別で WSL の UNC パスを監視している構成は、静かに何も届かない。**
   `\\wsl.localhost\...` に対する `ReadDirectoryChangesW` は**開始が成功するのに、WSL の
   中からの書き込みを 1 件も受け取らない**（9p 越しでは通知が上がらない。実測済み）。

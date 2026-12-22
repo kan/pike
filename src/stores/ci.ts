@@ -480,9 +480,9 @@ export const useCiStore = defineStore('ci', () => {
     const platform = shellToPlatform(project.shell)
     if (ciConfigsMayHaveChanged(projectStore.activeRoot, files, known, platform)) scheduleRecheck()
   })
-  // 張り直した監視は、止まっていたあいだの変更を知らない（`fsWatcher.restart` の doc）。
+  // 届かなかった変更がある（`useFsWatcher.ts` の `ResyncReason`）。
   // 最初の問い合わせが失敗して何も覚えていないとき（distro が落ちていた等）も、ここで聞く。
-  fsWatcher.onRestart(scheduleRecheck)
+  fsWatcher.onResync(scheduleRecheck)
 
   // ブランチの絞り込みが変わったら、取ってある一覧は別物になる。**両方の CI を捨てる**
   // （出していないほうは、次にタブを切り替えたときに `ensureLoaded` が取り直す）。

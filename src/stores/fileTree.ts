@@ -240,11 +240,11 @@ export const useFileTreeStore = defineStore('fileTree', () => {
     }
   }
 
-  // 監視が張り直された（#433）。止まっていたあいだに何が変わったかは分からないので、
+  // 監視を張り直した（#433）か、通知を取りこぼした（#789）。何が変わったかは分からないので、
   // **全部のディレクトリが変わったものとして扱う**: 畳んであるものはキャッシュを捨て、
   // 展開中のもの（ルートを含む）は変更の知らせと同じ道へ流す。パネルを見ていなければ
   // 溜めるだけ、という `applyDirChanges` の作法がそのまま効く。
-  fsWatcher.onRestart(() => {
+  fsWatcher.onResync(() => {
     invalidateCollapsed()
     applyDirChanges([...expanded.value])
   })

@@ -122,8 +122,15 @@ const notice = ref<WatchNotice | null>(null)
 const noticeText = computed(() => (notice.value ? t(`watcher.${notice.value.reason}`) : null))
 const dirHandlers: DirChangeHandler[] = []
 const fileHandlers: FileChangeHandler[] = []
-/** 張り直したあとに呼ぶ受け手（`restart` の doc）。 */
-const restartHandlers: (() => void)[] = []
+/**
+ * 取り直しを頼む理由。`restarted` は監視を張り直した（`restart` の doc）、`missed` は監視は
+ * 動いているが通知の一部を取りこぼした（#789）。`missed` は `npm install` やビルドのあいだに
+ * 繰り返し届くので、変わっていないものに警告を出したり表示を作り直したりしない。
+ */
+type ResyncReason = 'restarted' | 'missed'
+type ResyncHandler = (reason: ResyncReason) => void
+/** 何が変わったか分からないときに呼ぶ受け手（`onResync`）。 */
+const resyncHandlers: ResyncHandler[] = []
 
 let initialized = false
 
@@ -136,6 +143,12 @@ async function init() {
     if (watcherId !== currentWatcherId.value) return
     for (const h of dirHandlers) h(changedDirs)
     for (const h of fileHandlers) h(changedFiles)
+  })
+
+  // 続けて届いたぶんは Rust がまとめてから送る（`MissedNotice`）。
+  await listen<{ watcherId: string }>('fs_missed', (event) => {
+    if (event.payload.watcherId !== currentWatcherId.value) return
+    for (const h of resyncHandlers) h('missed')
   })
 
   await listen<FsWatchFailedPayload>('fs_watch_failed', (event) => {
@@ -201,7 +214,7 @@ const stop = () => enqueue(doStop)
  *
  * **張り直しただけでは足りない。** 止まっていたあいだの変更は 1 件も届いていないので、
  * そのままだとファイルツリーも開いているエディタも古いまま「監視は動いている」ことになる。
- * 何が変わったかは分からないので、受け手（`onRestart`）がそれぞれ見えているものを取り直す。
+ * 何が変わったかは分からないので、受け手（`onResync`）がそれぞれ見えているものを取り直す。
  *
  * **張り直せなかったら受け手は呼ばない**（帯が失敗の理由に差し替わるだけ）。WSL は
  * spawn が成功してから子が落ちることがある（`fs_watch_failed` で届く）ので、その場合は
@@ -230,7 +243,7 @@ function startAgain(evenIfRunning: boolean) {
     const target = lastTarget
     if (!target || (currentWatcherId.value && !evenIfRunning)) return
     await doStart(target.shell, target.root)
-    if (currentWatcherId.value) for (const h of restartHandlers) h()
+    if (currentWatcherId.value) for (const h of resyncHandlers) h('restarted')
   })
 }
 
@@ -306,12 +319,12 @@ function onFileChange(handler: FileChangeHandler) {
   }
 }
 
-/** 監視を張り直したあとに呼ばれる。止まっていたあいだの変更を取り直す場所（`restart` の doc）。 */
-function onRestart(handler: () => void) {
-  restartHandlers.push(handler)
+/** 届かなかった変更があるときに呼ばれる。見えているものを取り直す場所（`ResyncReason` の doc）。 */
+function onResync(handler: ResyncHandler) {
+  resyncHandlers.push(handler)
   return () => {
-    const idx = restartHandlers.indexOf(handler)
-    if (idx >= 0) restartHandlers.splice(idx, 1)
+    const idx = resyncHandlers.indexOf(handler)
+    if (idx >= 0) resyncHandlers.splice(idx, 1)
   }
 }
 
@@ -323,7 +336,7 @@ export const fsWatcher = {
   recover,
   onDirChange,
   onFileChange,
-  onRestart,
+  onResync,
   notice,
   noticeText,
   installInotify,

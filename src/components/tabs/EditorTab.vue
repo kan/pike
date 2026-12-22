@@ -214,6 +214,8 @@ const largeViewerRef = useTemplateRef<{
   refresh: () => Promise<void>
   save: (encoding?: string) => Promise<boolean>
   setEncoding: (encoding: string) => Promise<void>
+  /** 索引を作ったときのファイルのバイト数（まだ分からなければ undefined）。 */
+  fileSize: () => number | undefined
 }>('largeViewerRef')
 /** ビューアが最後に知らせた StatusBar の中身（`onLargeViewerInfo`）。 */
 let largeViewerInfo: LargeViewerInfo | null = null
@@ -2333,6 +2335,106 @@ let pendingReload: ReturnType<typeof setTimeout> | null = null
  * 見ていないタブまでその場で読むと、枚数ぶんが一度に走る。
  */
 let reloadWhenShown = false
+/** 見えていないあいだに `check` が届いた（#789）。比べるのは見えたとき（`reloadWhenShown` と同じ理由）。 */
+let checkWhenShown = false
+/**
+ * `checkAgainstDisk` が最後に知らせたディスクの状態（中身、上限を超えていればバイト数、無ければ
+ * null）と、そのときの `savedContent`。取りこぼしは続けて届くので、覚えておかないと「無視」を
+ * 押した警告バーが同じ中身で出直す。ディスクが手元と一致したか、普段の知らせが届いたら忘れる。
+ */
+let reportedDisk: { state: string | number | null; saved: string } | null = null
+
+/**
+ * 変わったかもしれない（`externalChange` の `check`、#789）ので、ディスクの中身と比べる。
+ * 変わっていたときだけ、普段の外部変更と同じ扱い（`applyExternalChange`）に回す。
+ */
+async function checkAgainstDisk() {
+  const current = tab.value
+  if (!current?.path || current.initialContent !== undefined || saving.value) return
+  // 中身を出せていないタブ（読み込みの失敗・ディレクトリ・開き方を選ぶ画面）には比べる相手が無い。
+  // **比べないこと**: 下の読み込みは文字コードを指定するのでバイナリの判定が働かず、エラーを
+  // 出しているバイナリが、文字化けした編集できる本文に置き換わる。
+  if (!largeViewer.value && !editorView) return
+  const saved = savedContent
+  const seq = loadSeq
+  // 読めなかったとき（ほかのプロセスが掴んでいる等）は、変わったか分からないので触らない。
+  const disk = await fsReadFile(shellForIO.value, current.path, currentEncoding.value, {
+    allowMissing: true,
+    maxBytes: maxFileBytes(),
+  }).catch(() => null)
+  // 待つあいだに保存か読み直しが走ったら、比べる相手が替わっている。
+  if (!disk || !tab.value || saving.value || saved !== savedContent || seq !== loadSeq) return
+
+  /** 同じ状態をもう知らせてあれば何もしない。 */
+  const report = (change: 'modified' | 'deleted', state: string | number | null) => {
+    if (reportedDisk && reportedDisk.state === state && reportedDisk.saved === saved) return
+    reportedDisk = { state, saved }
+    applyExternalChange(change)
+  }
+
+  if (disk.isNew) {
+    if (!tab.value.isNewFile) report('deleted', null)
+    return
+  }
+  if (largeViewer.value) {
+    // 未編集なら、変わったかはビューアの読み直しが見極める（変わっていなければ何もしない）。
+    // 編集中は大きさだけを見る: 同じ大きさの書き換えは保存のほうが断るが、末尾への追記は
+    // 保存できて追記されたぶんが消える（Rust の `source_unchanged`）。
+    if (!isDirty.value) applyExternalChange('modified')
+    else if (disk.tooLarge !== largeViewerRef.value?.fileSize()) report('modified', disk.tooLarge ?? 0)
+    return
+  }
+  if (disk.tooLarge !== undefined) {
+    // 部分読み込みは元から上限を超えている。丸ごと開いたものだけが「変わった」と言える。
+    if (!partial.value) report('modified', disk.tooLarge)
+    return
+  }
+  // UTF-8 の BOM は、文字コードを指定した読み込みでは落ち、最初の読み込みでは残る（`decode_bytes`）。
+  const content = normalizeLineEndings(disk.content).replace(/^\uFEFF/, '')
+  if (content !== saved.replace(/^\uFEFF/, '')) {
+    // 未編集のタブは読み直すだけなので、前に知らせた中身と同じでも省かない。
+    if (!isDirty.value && !partial.value) reportedDisk = null
+    report('modified', content)
+    return
+  }
+  // ディスクは手元と同じ。前に出した「変わった」「消えた」はもう当てはまらない。
+  reportedDisk = null
+  externalChangeNotice.value = null
+  // 改行コードだけが変わった。読み直さないと、次の保存が元の改行コードに戻す。編集中のタブでは
+  // 見ない（改行コードは利用者も切り替えられ、どちらが変えたのか見分けられない）。
+  const lineEnding = disk.content.includes('\r\n') ? 'CRLF' : 'LF'
+  if (!isDirty.value && content.includes('\n') && lineEnding !== currentLineEnding.value) {
+    applyExternalChange('modified')
+  }
+}
+
+function applyExternalChange(change: 'modified' | 'deleted') {
+  if (change === 'deleted') {
+    externalChangeNotice.value = 'deleted'
+    // 遅らせた読み直しは捨てる。無いファイルを読み直すと空の新規ファイルになり、本文が消える。
+    reloadWhenShown = false
+    return
+  }
+  // modified — debounce to coalesce burst events
+  //
+  // **部分読み込み中は自動で読み直さない**（#362）。読み直しは先頭の 1 回ぶんに戻るので、
+  // 書き足され続けるログでは「続きを読む」で進めた位置が変更のたびに失われる。
+  if (!isDirty.value && !partial.value) {
+    // A modify after a (transient) delete means the file is back — drop the notice.
+    externalChangeNotice.value = null
+    if (!tabStore.isTabVisible(props.tabId)) {
+      reloadWhenShown = true
+      return
+    }
+    if (pendingReload) clearTimeout(pendingReload)
+    pendingReload = setTimeout(() => {
+      pendingReload = null
+      reopenWithEncoding(currentEncoding.value)
+    }, 300)
+  } else {
+    externalChangeNotice.value = 'modified'
+  }
+}
 
 watch(
   () => tab.value?.externalChange,
@@ -2340,31 +2442,14 @@ watch(
     if (!change || !tab.value) return
     tab.value.externalChange = undefined
 
-    if (change === 'deleted') {
-      externalChangeNotice.value = 'deleted'
-      // 遅らせた読み直しは捨てる。無いファイルを読み直すと空の新規ファイルになり、本文が消える。
-      reloadWhenShown = false
+    if (change === 'check') {
+      // 未保存の変更があるタブは、見えていなくてもすぐ比べる（見せた直後の保存で上書きしないように）。
+      if (isDirty.value || tabStore.isTabVisible(props.tabId)) void checkAgainstDisk()
+      else checkWhenShown = true
       return
     }
-    // modified — debounce to coalesce burst events
-    //
-    // **部分読み込み中は自動で読み直さない**（#362）。読み直しは先頭の 1 回ぶんに戻るので、
-    // 書き足され続けるログでは「続きを読む」で進めた位置が変更のたびに失われる。
-    if (!isDirty.value && !partial.value) {
-      // A modify after a (transient) delete means the file is back — drop the notice.
-      externalChangeNotice.value = null
-      if (!tabStore.isTabVisible(props.tabId)) {
-        reloadWhenShown = true
-        return
-      }
-      if (pendingReload) clearTimeout(pendingReload)
-      pendingReload = setTimeout(() => {
-        pendingReload = null
-        reopenWithEncoding(currentEncoding.value)
-      }, 300)
-    } else {
-      externalChangeNotice.value = 'modified'
-    }
+    reportedDisk = null
+    applyExternalChange(change)
   },
 )
 
@@ -2430,7 +2515,10 @@ watch(
       void reopenWithEncoding(currentEncoding.value).then(() => {
         for (const apply of afterReload) apply()
       })
+    } else if (checkWhenShown) {
+      void checkAgainstDisk()
     }
+    checkWhenShown = false
   },
 )
 

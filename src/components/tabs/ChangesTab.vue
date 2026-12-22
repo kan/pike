@@ -47,7 +47,7 @@ const stagedFiles = ref<Map<string, PatchFile> | null>(null)
 const unstagedFiles = ref<Map<string, PatchFile> | null>(null)
 /**
  * 未追跡のファイルの差分（選んだときに取る）。`'failed'` は取れなかったもの（読み込み中の
- * まま出し続けず、10 秒ごとに取り直しもしない）。取り直しのたびに捨てる。
+ * まま出し続けず、10 秒ごとに取り直しもしない）。取り直しのたびに捨てる（`dropUntracked`）。
  */
 const untrackedFiles = ref(new Map<string, PatchFile | 'failed'>())
 /**
@@ -155,10 +155,13 @@ watch(
   { immediate: true },
 )
 
-/** 未追跡のファイルの差分を取る（選んだときだけ。取れなかったものも取り直さない）。 */
-async function loadUntracked(path: string) {
+/**
+ * 未追跡のファイルの差分を取る（選んだときだけ。取れなかったものも取り直さない）。
+ * `force` は、取ってあっても取り直す。
+ */
+async function loadUntracked(path: string, force = false) {
   const project = projectStore.currentProject
-  if (!project || untrackedFiles.value.has(path)) return
+  if (!project || (!force && untrackedFiles.value.has(path))) return
   const root = projectStore.activeRoot
   const epoch = untrackedEpoch
   let entry: PatchFile | 'failed'
@@ -171,14 +174,21 @@ async function loadUntracked(path: string) {
   if (epoch === untrackedEpoch) untrackedFiles.value.set(path, entry)
 }
 
-/** 未追跡のぶんを捨てる（次に選んだとき、または今選んでいれば今取り直す）。 */
+/**
+ * 未追跡のぶんを捨てる（次に選んだとき、または今選んでいれば今取り直す）。**今出しているものは
+ * 次が取れるまで残す**（#789）。先に捨てると、変わっていなくても取り直しのたびに「読み込み中」に
+ * 置き換わり、読んでいた位置を失う。
+ */
 function dropUntracked(paths?: string[]) {
   untrackedEpoch++
-  if (paths) for (const p of paths) untrackedFiles.value.delete(p)
-  else untrackedFiles.value = new Map()
-  if (!untrackedSelection.value) return
+  const shown = untrackedSelection.value
+  for (const p of paths ?? [...untrackedFiles.value.keys()]) {
+    if (p !== shown) untrackedFiles.value.delete(p)
+  }
+  if (!shown) return
   // 描かれていないなら取りに行かず、見えた時点の取り直しに任せる（`scheduleRefetch` と同じ）。
-  if (tabStore.isTabVisible(props.tabId)) void loadUntracked(untrackedSelection.value)
+  // `paths` に無くても取り直す: 飛んでいた取り直しを上で無効にしたかもしれない。
+  if (tabStore.isTabVisible(props.tabId)) void loadUntracked(shown, true)
   else staleWhileHidden = true
 }
 
@@ -295,8 +305,8 @@ const stopWatching = fsWatcher.onFileChange((files) => {
   if (hits.every((h) => h.untrackedOnly)) dropUntracked(hits.map((h) => h.rel))
   else scheduleRefetch()
 })
-// 監視が張り直された（#433）。止まっていたあいだに何が変わったかは分からないので取り直す。
-const stopResync = fsWatcher.onRestart(scheduleRefetch)
+// 監視を張り直した（#433）か、通知を取りこぼした（#789）。何が変わったかは分からないので取り直す。
+const stopResync = fsWatcher.onResync(scheduleRefetch)
 
 function toggleIgnoreSpace() {
   void refetch(!ignoreSpace.value)

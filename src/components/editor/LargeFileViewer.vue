@@ -1238,7 +1238,7 @@ const findTruncated = computed(() => !!count.value?.truncated || indexing.value)
 /** 編集している範囲の、入力欄の中の行数（入力欄の高さと行番号の数）。 */
 const editLines = computed(() => (editing.value ? splitEditText(editing.value.text).length : 0))
 
-defineExpose({ refresh, save, setEncoding, focus: () => root.value?.focus() })
+defineExpose({ refresh, save, setEncoding, focus: () => root.value?.focus(), fileSize: () => status.value?.size })
 </script>
 
 <template>
