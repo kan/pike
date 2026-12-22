@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changes
 
-- 依存ライブラリを更新した（tauri、codemirror、marked、rustls、tokio ほか）
+- 依存ライブラリを更新した（tauri、codemirror、marked、notify、rustls、tokio ほか）
 
 ## [0.81.0] - 2026-12-20
 

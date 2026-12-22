@@ -277,6 +277,29 @@ pub async fn fs_watch_start(
     Ok(watcher_id)
 }
 
+/// `notify` に渡す設定。Windows の区切りを `\` にそろえる（`tree_path` の前提）。
+/// 既定（`Auto`）だと、root が `C:/src/pike` の形のとき通知のパスが全部 `/` 区切りになる。
+/// Windows 以外では効かない。
+fn native_config() -> notify::Config {
+    notify::Config::default()
+        .with_windows_path_separator_style(notify::WindowsPathSeparatorStyle::Backslash)
+}
+
+/// 通知のパスを、ファイルツリーが比べる綴り（登録された root ＋ `\` ＋名前）に直す。
+/// `rel` は root からの相対パス。
+///
+/// `notify` 9 は Windows で**渡した root の区切りも書き換えて**返す（どの設定でも避けられない）。
+/// ツリーは `C:/src/pike\src` のように root の綴りを残したまま文字列で比べるので、届いたパスを
+/// そのまま流すと、`/` 区切りで登録したプロジェクトの変更がツリーに反映されない。
+fn tree_path(root: &Path, rel: &Path) -> PathBuf {
+    // 空の `join` は末尾に区切りを足すので、root 自身の通知は分ける。
+    if rel.as_os_str().is_empty() {
+        root.to_owned()
+    } else {
+        root.join(rel)
+    }
+}
+
 fn start_native_watcher(
     watcher_id: &str,
     root: &str,
@@ -327,7 +350,12 @@ fn start_native_watcher(
                 if path_contains_ignored(rel) {
                     continue;
                 }
-                let parent = path.parent().unwrap_or(path).to_string_lossy().into_owned();
+                let path = tree_path(&root_for_filter, rel);
+                let parent = path
+                    .parent()
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .into_owned();
                 let file_path = path.to_string_lossy().into_owned();
                 let mut buf = buffer_cb.lock().unwrap();
                 buf.add(
@@ -339,7 +367,7 @@ fn start_native_watcher(
                 );
             }
         },
-        notify::Config::default(),
+        native_config(),
     )
     .map_err(|e| e.to_string())?;
 
@@ -483,6 +511,47 @@ fn start_wsl_watcher(
 #[cfg(test)]
 mod tests {
     use super::{WatchFailReason, classify_watch_failure};
+
+    /// `/` 区切りの root でも、通知のパスがファイルツリーの綴り（root ＋ `\` ＋名前）で届くこと。
+    #[cfg(windows)]
+    #[test]
+    fn keeps_the_root_spelling_the_file_tree_compares() {
+        use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+        use std::time::{Duration, Instant};
+
+        let dir = std::env::temp_dir().join(format!("pike-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let root = dir.to_string_lossy().replace('\\', "/");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = RecommendedWatcher::new(tx, super::native_config()).unwrap();
+        watcher
+            .watch(std::path::Path::new(&root), RecursiveMode::Recursive)
+            .unwrap();
+        std::fs::write(dir.join("sub").join("a.txt"), "x").unwrap();
+
+        let wanted = format!(r"{root}\sub\a.txt");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut seen = Vec::new();
+        while !seen.contains(&wanted) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Ok(event) = rx.recv_timeout(left) else {
+                break;
+            };
+            for path in event.unwrap().paths {
+                let root = std::path::Path::new(&root);
+                let rel = path.strip_prefix(root).unwrap();
+                seen.push(super::tree_path(root, rel).to_string_lossy().into_owned());
+            }
+        }
+        drop(watcher);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(seen.contains(&wanted), "{wanted} not in {seen:?}");
+
+        let root = std::path::Path::new(&root);
+        assert_eq!(super::tree_path(root, std::path::Path::new("")), root);
+    }
 
     /// 実測した文言（Windows + WSL、2026-09-21）に当たること。
     #[test]
