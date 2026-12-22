@@ -6,14 +6,14 @@ authors = ["Kan Fushihara <kan.fushihara@gmail.com>"]
 license = "MIT"
 repository = "https://github.com/kan/pike"
 edition = "2024"
-# 依存の中でいちばん新しい要求（tauri 2.13 系列が 1.92）に合わせる。
+# 依存の中でいちばん新しい要求（tauri-plugin-window-state 2.5.1 が 1.94）に合わせる。
 # ここを下回る値を書いても、cargo は依存の `rust-version` で先に落とすので意味を持たない。
-# **tauri を上げたら見直す**（dependabot は依存の版だけを上げ、ここは動かさない。#458）。
+# **tauri とそのプラグインを上げたら見直す**（dependabot は依存の版だけを上げ、ここは動かさない。#458）。
 #
 # **依存の解決にも効く。** edition 2024 の既定のリゾルバ（3）は、`cargo update` のときに
 # ここより新しい Rust を要求する版を避ける。上げ忘れると依存が黙って古い版に留まる。
 # README の「前提」にも同じ値がある。
-rust-version = "1.92"
+rust-version = "1.94"
 default-run = "pike"
 
 [lib]
@@ -90,7 +90,7 @@ encoding_rs = "0.8.35"
 # （版の名前が `0.9.34+deprecated`）ので、API が同じ fork を使う（#458）。
 serde_yaml_ng = "0.10"
 toml = "1.0"
-tauri-plugin-window-state = "2.4.1"
+tauri-plugin-window-state = "2.5.1"
 font-kit = "0.14.3"
 tauri-plugin-single-instance = "2.4.2"
 # `zip` 機能（既定で有効）は外す。Windows で zip に包んだ更新（Tauri v1 形式）を展開する
@@ -99,7 +99,7 @@ tauri-plugin-single-instance = "2.4.2"
 # 外せば zip クレートが依存から消え、そちらの脆弱性（RUSTSEC-2026-0367〜0369）を抱えない。
 tauri-plugin-updater = { version = "2.10.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2.3.1"
-notify = "8"
+notify = "9"
 # 大きなファイルビューア（#630、`fs/large.rs`）。改行の索引（memchr）と、ファイル全体の検索
 # （regex の bytes 版。UTF-8 以外のファイルを生のバイト列で照合する）。どちらも既に依存グラフに
 # 入っている（tauri / tracing 経由）ので、新たに引くクレートは無い。

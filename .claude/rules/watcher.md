@@ -13,7 +13,7 @@ paths:
 監視を受けるエディタ側（外部変更・自己書き込み）の規則は `editor.md` の「保存の責任」。
 
 ## 仕組み
-- Windows / macOS プロジェクト: `notify` クレート（v7）で再帰監視（Windows は `ReadDirectoryChangesW` ベース）
+- Windows / macOS プロジェクト: `notify` クレート（v9）で再帰監視（Windows は `ReadDirectoryChangesW` ベース）。**通知のパスは `tree_path` で登録された root の綴りに直してから流す**（`notify` は Windows で root の区切りを書き換えて返すので、`/` 区切りの root だとツリーの綴りと食い違う。理由はその doc）
 - WSL プロジェクト: `wsl.exe inotifywait -m -r` を長寿命サブプロセスとして起動（**`inotify-tools` が必須**）
 - イベントバッチ処理: 200ms デバウンス + 1s max wait でフロントに送信
 - `IGNORED_DIRS` (.git, node_modules 等) をフィルタ
