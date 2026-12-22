@@ -536,6 +536,7 @@ export default {
   'agentNotice.waiting': '{agent} が入力を待っています',
   'agentNotice.idle': '{agent} が待機したままです',
   'agentNotice.done': '{agent} のターンが完了しました',
+  'pikeRun.started': 'コマンドを実行しています: {command}',
   'programStatus.program': 'プログラム',
   'programStatus.blocked': '{name} が入力を待っています',
   'programStatus.done': '{name} が終わりました',

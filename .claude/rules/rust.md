@@ -28,7 +28,7 @@ paths:
   - **メインスレッドで動かす必要があるものも同期の `fn`**（`system_beep`。Tauri は同期のコマンドをメインスレッドで動かすので、macOS の `NSBeep`（AppKit）の要件をそれで満たす）
   - **ただしウィンドウを「作る」ものは必ず `async`**（同期コマンドから `build_window` を呼ぶと Windows でデッドロックする）。ウィンドウと webview を触るときの規則は `rust-window.md`
 - エラーは `map_err(|e| e.to_string())` で文字列化してフロントに返す
-- **グローバル状態は 1 つの `AppState` にまとめず、モジュールごとの型を個別に `manage` する**（`CliState` / `WaitState` / `PtyState` / `WatcherState` / `DockerState` / `ProjectState` / `TransientState` / `SearchState` / `PreviewState` / `IssuesState` / `CiState`。一覧の正本は `lib.rs` の `manage` の並び）。コマンドは `State<'_, PtyState>` のように要るものだけを受け取るので、引数の型がそのまま「このコマンドが触る状態」の宣言になる。共有する中身は `Arc<Mutex<>>` で包む
+- **グローバル状態は 1 つの `AppState` にまとめず、モジュールごとの型を個別に `manage` する**（`CliState` / `WaitState` / `RunState` / `PtyState` / `WatcherState` / `DockerState` / `ProjectState` / `TransientState` / `SearchState` / `PreviewState` / `IssuesState` / `CiState`。一覧の正本は `lib.rs` の `manage` の並び）。コマンドは `State<'_, PtyState>` のように要るものだけを受け取るので、引数の型がそのまま「このコマンドが触る状態」の宣言になる。共有する中身は `Arc<Mutex<>>` で包む
 
 ## 非同期
 - `tokio::runtime` は Tauri が管理するため、コマンド内で別途ランタイムを作らない

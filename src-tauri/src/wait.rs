@@ -311,7 +311,17 @@ const NOTICE_TIMEOUT_MS: u64 = 1000;
 /// 頼んでいない側で起きる。
 #[cfg(windows)]
 fn send_to_first_instance(args: &[String], cwd: &str) {
-    send_copydata(app_id(), args, cwd, None)
+    send_copydata(app_id(), args, cwd, None);
+}
+
+/// `pike run` の合図を送る（#787、`run.rs`）。走っている Pike が見つからなければ `false`。
+///
+/// **宛先は自分のビルドだけ。** 呼び出し元のターミナルは、この exe の Pike が開いたもの。
+/// 届いたかどうかはパイプにつないできたことで分かるので、ここは長く待たない。
+#[cfg(windows)]
+pub(crate) fn send_run_to_first_instance(args: &[String]) -> bool {
+    const TIMEOUT_MS: u32 = 5000;
+    send_copydata(app_id(), args, "", Some(TIMEOUT_MS))
 }
 
 /// 同じ経路で、返事を待たずに送る（#265）。hook プロセスは Tauri を起動しないので、
@@ -346,8 +356,9 @@ pub(crate) fn send_notice_to_first_instance(args: &[String]) {
     }
 }
 
+/// 戻り値は、宛先のウィンドウが見つかったか（受け取られたかではない）。
 #[cfg(windows)]
-fn send_copydata(identifier: &str, args: &[String], cwd: &str, timeout_ms: Option<u32>) {
+fn send_copydata(identifier: &str, args: &[String], cwd: &str, timeout_ms: Option<u32>) -> bool {
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, SendMessageW, WM_COPYDATA,
@@ -360,7 +371,7 @@ fn send_copydata(identifier: &str, args: &[String], cwd: &str, timeout_ms: Optio
     unsafe {
         let hwnd = match FindWindowW(PCWSTR(class_name.as_ptr()), PCWSTR(window_name.as_ptr())) {
             Ok(h) if !h.is_invalid() => h,
-            _ => return,
+            _ => return false,
         };
 
         let data = format!("{cwd}|{}\0", args.join("|"));
@@ -394,6 +405,7 @@ fn send_copydata(identifier: &str, args: &[String], cwd: &str, timeout_ms: Optio
             }
         }
     }
+    true
 }
 
 /// 配送は WM_COPYDATA だけなので、非 Windows では届ける先が無い（#265 が Windows

@@ -21,6 +21,7 @@ import { initCliOpen, peekInitialCliAction } from './composables/useCliOpen'
 import { dockerLogRouter } from './composables/useDockerLogRouter'
 import { type FsChangeEntry, fsWatcher, isRecentlySaved } from './composables/useFsWatcher'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
+import { initPikeRun } from './composables/usePikeRun'
 import { ptyRouter } from './composables/usePtyRouter'
 import { initWslRecovery } from './composables/useWslRecovery'
 import { useI18n } from './i18n'
@@ -310,6 +311,7 @@ onMounted(async () => {
     fsWatcher.init(),
     initAgentNotice(),
     initAgentRun(),
+    initPikeRun(),
     initWslRecovery(),
   ])
 

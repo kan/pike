@@ -126,6 +126,18 @@ export function isPowershellFamily(kind: string | undefined): boolean {
   return kind === 'powershell' || kind === 'pwsh'
 }
 
+/** 中身が bash のシェルか。`unix`（macOS のログインシェル）は zsh のことが多いので含まない。 */
+export function isBashKind(kind: string | undefined): boolean {
+  return kind === 'wsl' || kind === 'git-bash'
+}
+
+/**
+ * ターミナルのコマンドの終わり方。数はシェルの終了コードで、終わらずに手を離れたときは理由:
+ * `spawn` はシェルを起こせなかった、`closed` は先にタブが閉じられた、`moved` は別のウィンドウへ
+ * 渡した（#469。コマンドは続いている）。
+ */
+export type TerminalExit = number | 'spawn' | 'closed' | 'moved'
+
 /**
  * Run `next` only if `first` succeeded, in the given shell's syntax.
  *
@@ -334,6 +346,13 @@ export type TerminalTab = {
   /** Keep the tab after a non-zero exit instead of auto-closing it, so the
    *  error output stays readable. A successful run still closes. */
   keepOnError?: boolean
+  /**
+   * `pike run`（#787）のタブ。成功したら、すぐ終わったコマンドでも閉じる（結果は呼び出し元へ
+   * 返してある）。Ctrl+C でもシェルを終わらせ、セッションには残さない。
+   */
+  pikeRun?: boolean
+  /** 右のペインで、このタブの前に選ばれていたタブ。閉じたらそこへ戻す（保存しない）。 */
+  returnTo?: string
   cwd?: string
   shell?: ShellType
   hasActivity?: boolean

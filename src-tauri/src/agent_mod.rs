@@ -6,6 +6,10 @@
 //! Windows の対話セッションで実測）。mod の本体は `src-tauri/claude-mod/pike/` で、受け口は
 //! `agent_hook.rs`（mod は `pike agent-hook` を起こすだけ）。
 //!
+//! **スキルも同じフォルダで配る**（`skills/`、#787）。端末の要るコマンドを `pike run`（`run.rs`）で
+//! 走らせられることを Claude に知らせるもので、mod の API には触れない。mod が止まっていても、
+//! プラグインとして読み込まれていれば使える。
+//!
 //! ## 置き場はデータフォルダ
 //!
 //! **バイナリに埋め込み、起動時にデータフォルダへ書き出す。** インストール先やリソースを
@@ -73,6 +77,12 @@ const FILES: &[(&str, &str)] = &[
     (
         "hooks/register.ts",
         include_str!("../claude-mod/pike/hooks/register.ts"),
+    ),
+    // `pike run`（#787）を Claude に知らせるスキル。届ける先の無い OS では動かないので配らない。
+    #[cfg(windows)]
+    (
+        "skills/run-in-terminal/SKILL.md",
+        include_str!("../claude-mod/pike/skills/run-in-terminal/SKILL.md"),
     ),
 ];
 

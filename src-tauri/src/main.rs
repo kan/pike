@@ -15,6 +15,9 @@ fn main() {
     // Tauri は起動せず、申告を書いて終わる。
     app_lib::agent_hook::try_agent_hook_and_exit();
 
+    // `pike run -- <コマンド>`（#787）。これも --wait の 2 つより先（理由は関数の doc）。
+    app_lib::run::try_run_and_exit();
+
     // If --wait is present and another Pike instance is running,
     // send the args and block until editing completes (for GIT_EDITOR support).
     // This must run before the Tauri runtime to avoid the single-instance

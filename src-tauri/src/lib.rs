@@ -77,6 +77,7 @@ mod portable;
 mod project;
 mod pty;
 mod remote_image;
+pub mod run;
 mod search;
 mod settings_gist;
 mod settings_sync;
@@ -562,6 +563,10 @@ fn handle_second_instance(app: &AppHandle, args: &[String], cwd: &str) {
     // へ流さないこと**: 引数なしの `pike` と同じ扱いになり、グローバルターミナル
     // ウィンドウが開く。
     if agent_hook::try_handle_notice(app, args) {
+        return;
+    }
+    // `pike run`（#787）の合図。中身は名前付きパイプで受ける。
+    if run::try_handle(app, args) {
         return;
     }
     // デスクトップ通知が押された（#334）。**これも CLI のアクションではない**: `pike://…`
@@ -1737,6 +1742,7 @@ pub fn run() {
         .manage(wait::WaitState {
             active: std::sync::Mutex::new(HashMap::new()),
         })
+        .manage(run::RunState::default())
         .manage(pty::PtyState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -1962,6 +1968,10 @@ pub fn run() {
                     if let Some(state) = window.try_state::<wait::WaitState>() {
                         wait::signal_abort_for_window(&state, window.label());
                     }
+                    // `pike run`（#787）で待っている CLI も同じ。
+                    if let Some(state) = window.try_state::<run::RunState>() {
+                        run::drop_for_window(&state, window.label());
+                    }
 
                     // Authoritative cleanup: JS beforeunload is best-effort only.
                     // window_projects (label → current project) is the source of
@@ -2061,6 +2071,7 @@ pub fn run() {
             cli::cli_set_pending_action,
             wait::wait_signal_by_path,
             wait::wait_paths_waiting,
+            run::run_finish,
             open_project_window,
             project_move_to_window,
             project_for_window,
