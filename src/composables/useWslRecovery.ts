@@ -33,9 +33,7 @@ import { fsWatcher } from './useFsWatcher'
 
 /** Rust の `RestartPayload` と同じ形。 */
 type WslRestartPayload =
-  | { phase: 'started' }
-  | { phase: 'done'; error: string | null }
-  | { phase: 'failed'; error: string }
+  { phase: 'started' } | { phase: 'done'; error: string | null } | { phase: 'failed'; error: string }
 
 const DECLINED_KEY = 'pike:wsl-restart-declined'
 const DECLINED_QUIET_MS = 10 * 60_000

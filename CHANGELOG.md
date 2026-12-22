@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changes
+
+- 依存ライブラリを更新した（codemirror、marked、rustls、tokio ほか）
+
 ## [0.81.0] - 2026-12-20
 
 ### Features

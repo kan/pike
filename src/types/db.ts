@@ -94,8 +94,7 @@ export type DbDumpFormat = 'csv' | 'tsv'
  * 実行のあとのテーブルの一覧（DDL で増減するので Rust が同じ接続で読み直す。取れなければ null）。
  */
 export type DbExec =
-  | { kind: 'rows'; result: DbResult }
-  | { kind: 'log'; text: string; truncated: boolean; tables: DbTable[] | null }
+  { kind: 'rows'; result: DbResult } | { kind: 'log'; text: string; truncated: boolean; tables: DbTable[] | null }
 
 /** Redis の DB（番号とキーの数。Rust の `db::redis::RedisDatabase`）。 */
 export interface RedisDatabase {
