@@ -40,6 +40,7 @@ command line. --output prints the end of what the tab showed.
 Exit code 125 means pike run itself failed (see stderr).";
 
 /// CLI → Pike。
+#[cfg(windows)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RunRequest {
@@ -93,6 +94,7 @@ pub struct RunResult {
 }
 
 /// フロントへ渡す依頼（`usePikeRun.ts`）。
+#[cfg(windows)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RunEvent {
