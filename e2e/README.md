@@ -31,6 +31,9 @@ WebdriverIO と Tauri 向け WebDriver 連携で、Pike の画面を自動操作
 
 ## 実行
 
+Node.js は 22.23.4 以上の 22 系、24.22.1 以上の 24 系、26.12.1 以上の 26 系のどれかが要る
+（WebdriverIO 10 と `@wdio/tauri-service` 2 の要件。23 系と 25 系は対象外）。
+
 ```bash
 # 1. 撮影用バイナリをビルド（e2e feature + PIKE_E2E=1 + com.pike.e2e identifier）
 just e2e-build
@@ -131,11 +134,11 @@ just e2e
 Git / Docker / ファイルツリー等は Rust への invoke でデータを得る。決定的な
 ダミーデータを与えて撮るには invoke モックを使う。
 
-- **モックの適用先**: Tauri v2 は `__TAURI_INTERNALS__.invoke` を凍結していて
-  monkey-patch できず、`@wdio/tauri-service` の invoke モックはアプリ自身の invoke に
-  効かない。そこで **`src/lib/tauri.ts`（唯一の invoke チョークポイント）** が e2e
+- **モックの適用先**: **`src/lib/tauri.ts`（唯一の invoke チョークポイント）** が e2e
   ビルドで `window.__wdio_mocks__` を参照し、モックがあればそれを返す（`__PIKE_E2E__`
-  分岐なので本番はツリーシェイクで除去）。
+  分岐なので本番はツリーシェイクで除去）。`@wdio/tauri-service` 1.x のモックがアプリ自身の
+  invoke に効かなかったために足した分岐で、2.0 からはサービスの側でも効く（#494）。
+  `__wdio_mocks__` はサービスの内部の名前なので、上げたら `just e2e` で確かめる。
 - **手順**: `mockInvoke(command, value)` でコマンド別に値を設定 → `setFakeProject()`
   で擬似プロジェクトを差して `activeRoot` を確定 → `openPanel('git')` 等でパネルを
   開く。パネルは開いた時に invoke でフェッチするので、モックは開く前に設定する。
