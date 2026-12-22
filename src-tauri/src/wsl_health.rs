@@ -9,7 +9,16 @@
 //! `gh` やネットワーク越しの git は、WSL が健康でも時間切れになる。時間切れ（[`suspect`]）は
 //! 疑うきっかけにとどめ、何もしない `true` を別に走らせて（[`probe`]）、それも返らなかった
 //! ときだけ知らせる。**`true` の終了コードは見ない**（distro が無い、などの失敗も
-//! 「WSL は応答している」の証拠になる）。
+//! 「WSL は応答している」の証拠になる）。人の操作や回線を待つ git は、きっかけにもしない
+//! （`types.rs` の `spawn_unwatched`）。
+//!
+//! ## `true` が 1 回返らないだけでも固まったと言わない（#791）
+//!
+//! WSL は `true` も返せないまま 2 分近く止まり、そのあと自分で戻ることがある（実測。
+//! 1 回 15 秒で判定していた v0.81.0 のログに、続けて失敗したあと止んだ記録が何度もある）。
+//! CPU の負荷（96 プロセスで 1 秒）や、Windows の `ssh.exe` の待ち（変わらず 0.3 秒）では
+//! `true` はほとんど遅れない。疑わしいのはメモリ不足だが、確かめてはいない。再起動すると
+//! 動いているものを全部失うので、[`PROBE_ATTEMPTS`] 回続けて返らないときだけ知らせる。
 //!
 //! ## 自前のスレッドで走らせる
 //!
@@ -21,15 +30,19 @@ use std::collections::BTreeSet;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::types::{decode_console_output, is_timeout, silent_command, spawn_with_timeout};
 
-/// 応答確認の待ち時間。止まっている distro の起動（ふつう数秒）で誤って知らせない長さにする。
-const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// 応答確認 1 回の待ち時間。遅いだけで返ってくるもの（止まっている distro の起動はふつう数秒）を
+/// 待ちきれる長さにする。
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// 続けて何回返らなければ固まったとみなすか。`PROBE_TIMEOUT` と掛けた 3 分は、自分で戻った
+/// 停止の実測の最長（約 2 分）より長く取ってある。
+const PROBE_ATTEMPTS: u32 = 6;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 /// 再起動したあと、distro が最初に応答するまでの待ち時間。
 const BOOT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -88,21 +101,37 @@ pub fn target_of(cmd: &Command) -> Option<Option<String>> {
 }
 
 /// 固まっているかを別のスレッドで確かめ、応答が無ければ `wsl_unresponsive` を送る。待たない。
-/// `types::wait_with_timeout` が時間切れのたびに呼ぶ。
-pub fn suspect(distro: Option<String>) {
+/// `types::wait_with_timeout` が時間切れのたびに呼ぶ。`trigger` は疑ったきっかけで、ログに残す
+/// （コマンドの引数やパスは入れない）。
+pub fn suspect(distro: Option<String>, trigger: &str) {
     // 再起動の途中に時間切れになるのは当たり前なので、疑わない。
     if !cfg!(windows) || RESTARTING.load(Ordering::SeqCst) || !probing().insert(distro.clone()) {
         return;
     }
+    log::info!("[wsl] checking (trigger: {trigger})");
     std::thread::spawn(move || {
-        let responsive = probe(distro.as_deref());
+        let started = Instant::now();
+        // 再起動が始まったら、残りの回数を待たずにやめる。
+        let responsive = responds(PROBE_ATTEMPTS, || {
+            RESTARTING.load(Ordering::SeqCst) || probe(distro.as_deref())
+        });
         probing().remove(&distro);
-        if responsive || RESTARTING.load(Ordering::SeqCst) {
+        let ms = started.elapsed().as_millis();
+        if RESTARTING.load(Ordering::SeqCst) {
             return;
         }
-        log::warn!("[wsl] no response within {}s", PROBE_TIMEOUT.as_secs());
+        if responsive {
+            log::info!("[wsl] responded after {ms}ms");
+            return;
+        }
+        log::warn!("[wsl] no response in {ms}ms ({PROBE_ATTEMPTS} attempts)");
         emit("wsl_unresponsive", UnresponsivePayload { distro });
     });
+}
+
+/// `attempts` 回までに 1 回でも返事が来たか。来た時点でやめる。
+fn responds(attempts: u32, mut probe: impl FnMut() -> bool) -> bool {
+    (0..attempts).any(|_| probe())
 }
 
 fn probing() -> MutexGuard<'static, BTreeSet<Option<String>>> {
@@ -181,10 +210,11 @@ fn emit<P: Serialize>(event: &str, payload: P) {
 }
 
 /// 固まっているかを確かめる（ターミナルが何も出さないときにフロントが頼む）。
-/// 応答が無ければ `wsl_unresponsive` が届く。
+/// 応答が無ければ `wsl_unresponsive` が届く。前に固まったと知らせたものの確かめ直しにも使うが、
+/// 回数は減らさない（知らせから何時間も経っていて、別の一時的な停止に当たることがある）。
 #[tauri::command]
 pub fn wsl_check(distro: Option<String>) {
-    suspect(distro);
+    suspect(distro, "frontend");
 }
 
 /// `wsl --shutdown` で止め、`distro` が応答するまで待つ。**全部の distro が止まる**ので、
@@ -227,6 +257,21 @@ mod tests {
         default.args(["-e", "ls", "-d", "x"]);
         assert_eq!(target_of(&default), Some(None));
         assert_eq!(target_of(&Command::new("git")), None);
+    }
+
+    #[test]
+    fn one_answer_is_enough_to_be_responsive() {
+        let run = |answers: &[bool]| {
+            let mut calls = 0;
+            let ok = responds(3, || {
+                calls += 1;
+                answers[calls - 1]
+            });
+            (ok, calls)
+        };
+        assert_eq!(run(&[true]), (true, 1));
+        assert_eq!(run(&[false, false, true]), (true, 3));
+        assert_eq!(run(&[false, false, false]), (false, 3));
     }
 
     /// フロントの `WslRestartPayload`（`useWslRecovery.ts`）が前提にしている形。

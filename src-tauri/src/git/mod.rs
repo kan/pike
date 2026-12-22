@@ -355,7 +355,7 @@ fn run_git_network(shell: &ShellConfig, root: &str, args: &[&str]) -> Result<Net
     let agent = user_sock.is_some();
     let started = crate::ssh_agent::started_sock(shell);
     let env = network_env(started.as_deref(), user_sock.as_deref());
-    let (mut code, mut stdout, mut stderr) = shell.run_env("git", &full, &env)?;
+    let (mut code, mut stdout, mut stderr) = shell.run_network("git", &full, &env)?;
     // **Pike が起こした agent が止まっていたら、登録を捨てて 1 回だけやり直す**（#596）。
     // Pike を起動したまま distro が落ちると、登録だけが残って止まった agent のソケットを
     // 渡し続ける。パスフレーズの入力欄を経れば `ssh_agent::ensure` が入れ替えるが、
@@ -372,7 +372,7 @@ fn run_git_network(shell: &ShellConfig, root: &str, args: &[&str]) -> Result<Net
     {
         let started = crate::ssh_agent::started_sock(shell);
         let env = network_env(started.as_deref(), user_sock.as_deref());
-        (code, stdout, stderr) = shell.run_env("git", &full, &env)?;
+        (code, stdout, stderr) = shell.run_network("git", &full, &env)?;
     }
     Ok(NetworkRun {
         code,

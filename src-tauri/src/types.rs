@@ -728,39 +728,36 @@ impl ShellConfig {
         cmd
     }
 
-    /// `run` に環境変数を足したもの（`command_env`）。
-    pub fn run_env(
+    /// `run` のネットワーク版。環境変数を足せて（`command_env`）、時間切れを WSL の固まりの
+    /// 疑いに数えない（`spawn_unwatched`）。
+    pub fn run_network(
         &self,
         program: &str,
         args: &[&str],
         env: &[(&str, String)],
     ) -> Result<(i32, String, String), String> {
-        let output = spawn_with_timeout(
-            self.command_env(program, args, env),
-            program,
-            DEFAULT_TIMEOUT,
-        )?;
-        Ok((
-            output.status.code().unwrap_or(-1),
-            decode_console_output(output.stdout),
-            decode_console_output(output.stderr),
-        ))
+        let cmd = self.command_env(program, args, env);
+        spawn_unwatched(cmd, program, DEFAULT_TIMEOUT).map(decoded_output)
     }
 
     /// Execute with a 30 s timeout and return (exit_code, stdout, stderr).
     pub fn run(&self, program: &str, args: &[&str]) -> Result<(i32, String, String), String> {
-        // 環境変数が空なら `command_env` は `command` をそのまま返すので、経路は同じ。
-        self.run_env(program, args, &[])
+        spawn_with_timeout(self.command(program, args), program, DEFAULT_TIMEOUT)
+            .map(decoded_output)
     }
 
     /// Execute with a 30 s timeout and return stdout on success, Err on failure.
     pub fn run_stdout(&self, program: &str, args: &[&str]) -> Result<String, String> {
-        spawn_stdout(self.command(program, args), program)
+        let output = spawn_with_timeout(self.command(program, args), program, DEFAULT_TIMEOUT)?;
+        stdout_on_success(output, program)
     }
 
     /// WSL: route through `bash -c` with `WSL_EXTRA_PATH` prepended so user-installed
     /// binaries (signing programs, git hooks) resolve. Non-WSL shells run normally —
     /// their Pike-inherited PATH already covers most cases.
+    ///
+    /// 呼ぶのは `git_commit` だけ。署名の承認やフックで長引くので、時間切れを WSL の固まりの
+    /// 疑いに数えない（`spawn_unwatched`）。
     pub fn run_stdout_with_user_path(
         &self,
         program: &str,
@@ -788,7 +785,8 @@ impl ShellConfig {
             // 挟むと引用の正しさを別途保たなければならないぶん損）。
             _ => self.command(program, args),
         };
-        spawn_stdout(cmd, program)
+        let output = spawn_unwatched(cmd, program, DEFAULT_TIMEOUT)?;
+        stdout_on_success(output, program)
     }
 
     /// Execute with a 30 s timeout and return raw Output (for binary data).
@@ -1076,6 +1074,26 @@ pub(crate) fn spawn_with_timeout(
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
     let wsl = wsl_health::target_of(&cmd);
+    spawn_and_wait(wsl, cmd, label, timeout)
+}
+
+/// `spawn_with_timeout` と同じだが、時間切れになっても WSL が固まっていないかを確かめない（#791）。
+/// 人の操作（1Password のロック解除、署名の承認）や回線を待つコマンドが使う。WSL が健康でも
+/// 時間切れになるので、手がかりにならない。
+fn spawn_unwatched(
+    cmd: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
+    spawn_and_wait(None, cmd, label, timeout)
+}
+
+fn spawn_and_wait(
+    wsl: Option<Option<String>>,
+    cmd: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
     let child = spawn_piped(cmd, label)?;
     let pid = child.id();
     wait_with_timeout(wsl, pid, timeout, label, move || child.wait_with_output())
@@ -1332,9 +1350,17 @@ pub fn drain_stderr(source: impl Read) -> String {
     kept
 }
 
-/// Spawn a prepared Command, wait up to 30 s, and return stdout on success.
-fn spawn_stdout(cmd: Command, label: &str) -> Result<String, String> {
-    let output = spawn_with_timeout(cmd, label, DEFAULT_TIMEOUT)?;
+/// `(終了コード, stdout, stderr)` に読み替える。
+fn decoded_output(output: std::process::Output) -> (i32, String, String) {
+    (
+        output.status.code().unwrap_or(-1),
+        decode_console_output(output.stdout),
+        decode_console_output(output.stderr),
+    )
+}
+
+/// 成功なら stdout、失敗なら stderr を添えたエラー。
+fn stdout_on_success(output: std::process::Output, label: &str) -> Result<String, String> {
     if !output.status.success() {
         let stderr = decode_console_output(output.stderr);
         return Err(format!("{label} error: {stderr}"));
@@ -1398,7 +1424,8 @@ impl std::fmt::Display for RunError {
 /// Used by both `ShellConfig::run_with_timeout` and `fs::write_bytes`.
 ///
 /// `wsl` は `wsl_health::target_of` の答え。時間切れになったら、WSL が固まっていないかを
-/// 裏で確かめる（#769）。確かめなくてよい呼び出しは `None` を渡す。
+/// 裏で確かめる（#769）。確かめなくてよい呼び出しは `None` を渡す。**`label` はそのログに
+/// 残る**ので、引数やパスを入れない。
 pub fn wait_with_timeout<T: Send + 'static>(
     wsl: Option<Option<String>>,
     pid: u32,
@@ -1432,7 +1459,7 @@ pub fn wait_with_timeout<T: Send + 'static>(
                     .status();
             });
             if let Some(distro) = wsl {
-                wsl_health::suspect(distro);
+                wsl_health::suspect(distro, &format!("{label}, {}s", timeout.as_secs()));
             }
             // この綴りはフロントの `lib/gitErrors.ts` が `timeout` の案内を出すために見ている（#436）。
             // Rust で見分けるときは `is_timeout` を使う。
