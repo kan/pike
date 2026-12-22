@@ -6,14 +6,14 @@ authors = ["Kan Fushihara <kan.fushihara@gmail.com>"]
 license = "MIT"
 repository = "https://github.com/kan/pike"
 edition = "2024"
-# 依存の中でいちばん新しい要求（tauri 2.12 系列とそのプラグインが 1.90）に合わせる。
+# 依存の中でいちばん新しい要求（tauri 2.13 系列が 1.92）に合わせる。
 # ここを下回る値を書いても、cargo は依存の `rust-version` で先に落とすので意味を持たない。
 # **tauri を上げたら見直す**（dependabot は依存の版だけを上げ、ここは動かさない。#458）。
 #
 # **依存の解決にも効く。** edition 2024 の既定のリゾルバ（3）は、`cargo update` のときに
 # ここより新しい Rust を要求する版を避ける。上げ忘れると依存が黙って古い版に留まる。
 # README の「前提」にも同じ値がある。
-rust-version = "1.90"
+rust-version = "1.92"
 default-run = "pike"
 
 [lib]
@@ -64,7 +64,7 @@ e2e = ["dep:tauri-plugin-wdio-webdriver", "tauri/dynamic-acl"]
 verify = []
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 # `preserve_order`: 読んだ JSON のキー順を保つ。タスク検出（`tasks.rs`）が `package.json` /
@@ -77,7 +77,7 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 # `unstable` はブラウザのタブ（#368）の子 webview（`Window::add_child`）に要る。
-tauri = { version = "2.12", features = ["tray-icon", "unstable"] }
+tauri = { version = "2.13", features = ["tray-icon", "unstable"] }
 tauri-plugin-log = "2"
 portable-pty = "0.9"
 tokio = { version = "1", features = ["full"] }
@@ -115,11 +115,12 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # E2E 撮影 (issue #142)。`e2e` feature でのみ有効。本番ビルドには含まれない。
 #
-# **下限は 1.5。** 1.4.0 は tauri 2.12 でコンパイルできない（webview2-com 0.38 を前提にして
-# いて、tauri が渡す 0.39 の型と食い違う。上流の webdriverio/desktop-mobile#684）。
+# **下限は 2.0。** 1.5 系は gtk 0.18 を要求し、tauri 2.13 の gtk 0.19 と `links` が衝突する。
+# optional でも Linux 向けの依存でも、cargo は依存の解決に含めるので、tauri を上げられなくなる。
+# **npm の `@wdio/tauri-service` / `@wdio/tauri-plugin` と同じ major に揃える**（#494）。
 # 通常のビルドはこの依存を引かないので、壊れても気付けるのは `just e2e-build` だけ
 # （CI は撮影用のビルドを回さない）。
-tauri-plugin-wdio-webdriver = { version = "1.5", optional = true }
+tauri-plugin-wdio-webdriver = { version = "2.0", optional = true }
 
 # プロセス生存確認（`claude_usage::is_process_alive`）に `kill(pid, 0)` が要る。
 # Windows の `OpenProcess` に相当するものが std に無いため、非 Windows でだけ足す。
@@ -175,7 +176,7 @@ windows = { version = "0.62", features = [
 ] }
 # drop_paths.rs の WebMessageReceived ブリッジ用。wry が同版を使っており
 # 新規の依存ツリー追加ではない（Cargo.lock に既存）。**wry が上げたら 2 つとも合わせる**
-# （tauri 2.12 / wry 0.57 で 0.38 → 0.39、windows-core 0.61 → 0.62）。合わせないと
+# （tauri 2.13 / wry 0.58 の時点で 0.39 と windows-core 0.62）。合わせないと
 # wry が返す COM 型と別インスタンスになる。Interface trait / PWSTR は、本体の windows と
 # 版がずれても通るように、こちらの windows-core を使う。
 webview2-com = "0.39"

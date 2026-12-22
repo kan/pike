@@ -10,21 +10,6 @@ updates:
       default-days: 7
       semver-major-days: 14
     ignore:
-      # WebdriverIO v10 は @wdio/tauri-service（peer が webdriverio ^9）が対応するまで
-      # 上げられない。単独の major PR（#491）は一式の major を混在させるだけなので止め、
-      # 移行は #494 でまとめて行う。#494 が片付いたらこの 2 件を外す
-      - dependency-name: "@wdio/*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "webdriverio"
-        update-types: ["version-update:semver-major"]
-      # npm 側だけ 2.13 に上げると Rust の tauri（2.12 系）と minor がずれ、tauri build が
-      # 止まる（CI は tauri build を回さないので緑のまま）。tauri 2.13 は gtk 0.19 に上がり、
-      # E2E の tauri-plugin-wdio-webdriver の安定版（1.5 系、gtk 0.18）と links が衝突する。
-      # 2.0.0 の安定版が出たらこの 2 件を外し、Rust の tauri と一緒に上げる（#494）
-      - dependency-name: "@tauri-apps/api"
-        versions: [">= 2.13.0"]
-      - dependency-name: "@tauri-apps/cli"
-        versions: [">= 2.13.0"]
       # TypeScript 7.0 はネイティブ (Go) 実装で typescript/lib/tsc を公開しないため、
       # それを require する vue-tsc (Volar) が起動できない。
       # Volar が使えるプログラマティック API は TS 7.1 で安定予定なので、
