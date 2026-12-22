@@ -99,7 +99,7 @@ tauri-plugin-single-instance = "2.4.2"
 # 外せば zip クレートが依存から消え、そちらの脆弱性（RUSTSEC-2026-0367〜0369）を抱えない。
 tauri-plugin-updater = { version = "2.10.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2.3.1"
-notify = "8"
+notify = "9"
 # 大きなファイルビューア（#630、`fs/large.rs`）。改行の索引（memchr）と、ファイル全体の検索
 # （regex の bytes 版。UTF-8 以外のファイルを生のバイト列で照合する）。どちらも既に依存グラフに
 # 入っている（tauri / tracing 経由）ので、新たに引くクレートは無い。
