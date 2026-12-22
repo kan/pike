@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-22
+
 ### Features
 
 - **`pike run` を足した（Windows のみ）**：Pike のターミナルで `pike run -- 'gh auth login'` のように実行すると、コマンドを隣の新しいタブで動かし、終了コードを返します。パスワードや確認を求めるコマンドを、端末を持たないプログラムから呼べます。Pike のターミナルで起動した Claude Code には使い方を知らせるので、そうしたコマンドを Claude Code が自分で Pike のタブに開きます (#787)
@@ -2164,6 +2166,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.82.0]: https://github.com/kan/pike/releases/tag/v0.82.0
 [0.81.0]: https://github.com/kan/pike/releases/tag/v0.81.0
 [0.80.0]: https://github.com/kan/pike/releases/tag/v0.80.0
 [0.79.0]: https://github.com/kan/pike/releases/tag/v0.79.0
