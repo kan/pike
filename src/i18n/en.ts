@@ -933,6 +933,7 @@ export default {
   'changesTab.loadFailed': 'Could not load the diff',
   'git.switchBranch': 'Switch branch...',
   'git.noBranches': 'No matching branches',
+  'git.moreBranches': '{count} more. Type to narrow down.',
   'git.remoteBranches': 'Remote branches',
   'git.checkoutRemoteHint': 'Create tracking branch {branch} and switch',
   'git.copyBranchName': 'Copy branch name',

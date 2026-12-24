@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, type Ref, ref } from 'vue'
+import { computed, type Ref, ref, shallowRef } from 'vue'
 import { confirmDialog, secretDialog } from '../composables/useConfirmDialog'
 import { useFocusPolling } from '../composables/useFocusPolling'
 import { t } from '../i18n'
@@ -59,10 +59,22 @@ type AddKeyOutcome = 'added' | 'cancelled' | 'failed'
 export const useGitStore = defineStore('git', () => {
   const status = ref<GitStatusResult | null>(null)
   const logEntries = ref<GitLogEntry[]>([])
-  const branches = ref<string[]>([])
+  /**
+   * 最後に取得したブランチの一覧と、それがどこのものか（#794）。**読むのは下の 3 つの computed
+   * だけ**: プロジェクトや worktree を切り替えた直後は前の一覧が残っているので、鍵を確かめずに
+   * 出すと別のリポジトリのブランチへ切り替えさせてしまう。
+   */
+  const branchList = shallowRef<{ key: string; local: string[]; remote: string[] } | null>(null)
+  const currentBranchList = computed(() => (branchList.value?.key === branchListKey() ? branchList.value : null))
+  /** 今のリポジトリの一覧があるか。偽のあいだ、空の一覧は「ブランチが無い」ではなく「取得中」。 */
+  const branchesLoaded = computed(() => currentBranchList.value !== null)
+  const branches = computed(() => currentBranchList.value?.local ?? [])
   // Remote-tracking branches (`origin/foo`), offered by the switcher alongside
   // the local ones (#197).
-  const remoteBranches = ref<string[]>([])
+  const remoteBranches = computed(() => currentBranchList.value?.remote ?? [])
+  /** `loadBranches` の通し番号と、一覧に反映した番号。遅れて返った古い結果で新しい一覧を戻さない。 */
+  let branchSeq = 0
+  let branchApplied = 0
   const fetchingBranches = ref(false)
   const remoteUrl = ref<string | null>(null)
   /**
@@ -852,16 +864,27 @@ export const useGitStore = defineStore('git', () => {
     await runRecovery(command)
   }
 
+  /** 一覧の持ち主の鍵。root が同じでもシェルの違うプロジェクトがあるので id も含める。 */
+  function branchListKey(): string {
+    return `${getProject()?.id ?? ''}\n${getRoot()}`
+  }
+
   async function loadBranches() {
     const project = getProject()
     if (!project) return
+    const key = branchListKey()
+    const seq = ++branchSeq
     try {
       const list = await gitBranchList(getRoot(), project.shell)
-      branches.value = list.local
-      remoteBranches.value = list.remote
+      if (key !== branchListKey() || seq < branchApplied) return
+      branchApplied = seq
+      branchList.value = { key, local: list.local, remote: list.remote }
     } catch {
-      branches.value = []
-      remoteBranches.value = []
+      // 前に取れた一覧があれば残す。無ければ空で確定する（取得中の表示を出し続けない）。
+      // 後から始めた取得が残っていれば、答えはそちらに任せる。
+      if (key === branchListKey() && seq === branchSeq && !branchesLoaded.value) {
+        branchList.value = { key, local: [], remote: [] }
+      }
     }
   }
 
@@ -991,15 +1014,26 @@ export const useGitStore = defineStore('git', () => {
   async function checkoutRemoteBranch(remoteBranch: string) {
     const local = localBranchName(remoteBranch)
     if (branches.value.includes(local)) return checkoutBranch(local)
-    return runAction(
+    let exists = false
+    await runAction(
       async (root, shell) => {
-        await gitCheckoutTrack(root, shell, remoteBranch)
+        try {
+          await gitCheckoutTrack(root, shell, remoteBranch)
+        } catch (e) {
+          // メニューは前に取得した一覧でも選べる（#794）ので、その後にターミナルで作られた
+          // ローカルのブランチを知らないことがある。読み直して、在ればそちらへ切り替える。
+          await loadBranches()
+          exists = root === getRoot() && branches.value.includes(local)
+          if (exists) return
+          throw e
+        }
         // The new local branch has to show up in the switcher's local list.
         await Promise.all([refreshStatus(), refreshLog(), loadBranches()])
       },
       // 推測したローカル名（`localBranchName`）ではなく、選ばれたリモートの名前で言う。
       (message) => notifyCheckoutFailed(remoteBranch, message),
     )
+    if (exists) await checkoutBranch(local)
   }
 
   async function fetchInBackground() {
@@ -1050,6 +1084,7 @@ export const useGitStore = defineStore('git', () => {
     logEntries,
     branches,
     remoteBranches,
+    branchesLoaded,
     fetchingBranches,
     remoteUrl,
     remoteResolved,
