@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-25
+
 ### Features
 
 - **issue パネルと CI パネルの一覧を、プロジェクトを切り替えても残すようにした**：元のプロジェクトへ戻ると、前の一覧をすぐに表示し、古ければ取り直します。取得に失敗しても前の一覧は消えず、いつ取得したものかを表示します。応答が無くて時間切れになったときは、1 回だけ自動でやり直します。同じプロジェクトを複数のウィンドウで開いているとき、同時に走る同じ取得は 1 回にまとめます (#795)
@@ -2171,6 +2173,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.83.0]: https://github.com/kan/pike/releases/tag/v0.83.0
 [0.82.0]: https://github.com/kan/pike/releases/tag/v0.82.0
 [0.81.0]: https://github.com/kan/pike/releases/tag/v0.81.0
 [0.80.0]: https://github.com/kan/pike/releases/tag/v0.80.0

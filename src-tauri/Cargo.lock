@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "pike"
-version = "0.82.0"
+version = "0.83.0"
 dependencies = [
  "base64 0.23.1",
  "bollard",
