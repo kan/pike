@@ -1,10 +1,13 @@
 ---
 paths:
   - "src-tauri/src/issues/**"
+  - "src-tauri/src/service_cli.rs"
   - "src/stores/issues.ts"
   - "src/components/panels/IssuesPanel.vue"
+  - "src/components/ListErrorStrip.vue"
   - "src/components/tabs/IssueTab.vue"
   - "src/lib/issue*.ts"
+  - "src/lib/listCache.ts"
   - "src/types/issues.ts"
   - "src/composables/usePanelAvailability.ts"
   - "src/lib/forge.ts"
@@ -87,10 +90,21 @@ GitHub の open issue（と、切り替えて open PR。#413）を番号の降�
   probe（最長 10 秒）の最中に B へ切り替えたとき、B の watcher が A の Promise を待ったうえで
   A の答えを B のキーで焼き込む。以後 B は一度も probe されず自己回復しない。`search` の rg・
   この `gh`・エージェント検出の 3 つがこのファクトリを共有する（#275）
-- **`loading` は「古い取得は下ろさない・`clear()` が下ろす」で分ける。** 取得中にプロジェクトを
-  切り替えると、飛んでいる応答は seq で捨てられるぶん下ろす者が居なくなり、次の
-  `ensureLoaded` が「取得中だから」で弾かれて空のまま座る。逆に古い取得に下ろさせると、
-  切り替え後に走り始めた取得の最中にスピナーが消える
+- **一覧はプロジェクトと種類ごとに残す（#795）**。入れ物と規約は `lib/listCache.ts`（CI パネルと共有）
+  - **プロジェクトを切り替えても捨てない**（`clear()` が戻すのは絞り込みと折り畳みだけ）。応答は
+    取りに行ったプロジェクトの一覧へ入れる。パネルを見せたときに取り直す条件は `needsFetch`
+    （`MAX_AGE_MS` を過ぎた・操作で古くなった・失敗してから `RETRY_AFTER_ERROR_MS` たった）
+  - **失敗しても `items` を空にしない**（`settleList`）。エラー帯と、いつ取った一覧かを出す
+    （`ListErrorStrip.vue`）
+  - **鍵は `projectListKey` で作る。** root はプロジェクトのもので、`activeRoot` にしない
+    （worktree は同じリポジトリなので、分けると切り替えるたびに同じ一覧を取り直す）
+  - **`loading` と `seq` をストアから触らない。** 取得は `fetchInto`、操作のあとは `invalidateList` を通す
+- **サービスの CLI は `service_cli` で走らせる**（#795。CI と共有）。**読み取りは `read`、状態を変える
+  操作は `act`**。`read` は時間切れのときだけ 1 回やり直し、同じシェル・root・行の実行中の取得が
+  あれば結果を共有する。**操作を `read` に通さない**: 時間切れでも GitHub の側では済んでいることが
+  あり、2 回実行しうる
+  - **`gh` を GitHub の API の直接の呼び出しに替えない**（この節の先頭の項）。制限時間を延ばすだけでも
+    直らない（詰まった接続は待っても返らない）
 
 ## パネル
 - **「使えるか」は `composables/usePanelAvailability.ts` の 1 箇所**（origin が GitHub かつ
@@ -153,10 +167,10 @@ GitHub の open issue（と、切り替えて open PR。#413）を番号の降�
   片方にしか無いフィールド（issue の `parent`、PR の `isDraft`＝`draft`）だけが違う。
   **`--json` のフィールドは種類ごとに要求する**（`ListKind::gh_list_line`）: `gh pr list` は
   `parent` を、`gh issue list` は `isDraft` を知らず、渡すとエラーで落ちる
-- **取得の状態（一覧・`error`・`loading`・`loaded`・seq）は種類ごとに持つ**（`stores/issues.ts` の
-  `KindList`）。1 本を共有すると、issue の取得中に PR へ切り替えたとき PR の `ensureLoaded` が
+- **取得の状態（一覧・`error`・`loading`・時刻・seq）は種類ごとに持つ**（`stores/issues.ts` の
+  `listKey`）。1 本を共有すると、issue の取得中に PR へ切り替えたとき PR の `ensureLoaded` が
   「取得中だから」で弾かれ、issue の応答が来ても PR を取りに行く者が居ない。`load` は呼んだ
-  時点の種類に固定して書き込む。`clear()` は両方を捨てる。更新ボタンは表示中の種類だけ
+  時点の種類に固定して書き込む。更新ボタンは表示中の種類だけ
 - **CI の状態は一覧と同じ `gh pr list` で取る**（`statusCheckRollup`）。`gh` の起動は増えないが、
   取得は遅くなる（実測、`--state all --limit 50` で約 0.8 秒 → 約 4.4 秒）。後から別に取る形より
   起動 1 回を選んだ（利用者の判断）。**Rust 側で 1 値にまとめて返す**（`summarize_checks` と
@@ -203,7 +217,7 @@ GitHub の open issue（と、切り替えて open PR。#413）を番号の降�
   当たりうる。**URL は Rust の `parse_gh_target` が形を決め打ちで検証し、引用はしない**（通す文字集合が
   bash でも `cmd /C` でもそのまま 1 引数になる。理由はあの関数の doc）
 - **バックエンドで走らせる。** 方式も理由も引数で渡すので `gh` は端末に何も聞かない。時間切れは
-  一覧より長い `ACTION_TIMEOUT`（切れた時点で GitHub 側では済んでいることがある）
+  一覧より長い `service_cli` の `ACTION_TIMEOUT`（切れた時点で GitHub 側では済んでいることがある）
 - **マージの方式は、許可されているものだけを確認ダイアログのボタンに並べる**（`issues_merge_methods`
   ＝ `gh repo view`。`gh` の起動が 1 回増えるのは利用者の判断）。**聞くのはリポジトリごとに 1 回**で
   （`methodsByRepo`。マージが失敗したら捨てて聞き直す）、往復のあいだに別のダイアログが開いていたら
@@ -215,7 +229,8 @@ GitHub の open issue（と、切り替えて open PR。#413）を番号の降�
 - **失敗は `infoDialog` に出す**（`gh` の 1 行目と実行した行）。パネルのエラー帯は一覧の取得のもので、
   取り直すと消える。**`gh` まで進んだら失敗しても取り直す**（断られる理由の多くは一覧が古いこと）。
   **成功したら行を先に落としてから取り直す**（PR の一覧の取得は数秒かかり、済んだ行が残ると
-  もう一度押せる）
+  もう一度押せる）。別のプロジェクトへ移っていたら、元の一覧から行を落として古い印を付けるだけにし、
+  取り直しは戻ってきたときに任せる
 - **実行中の印は `issuesStore.acting`** で、`loading` には混ぜない（あちらは `ensureLoaded` と
   `refresh` の門番）。ヘッダの更新ボタンを回すのは 2 つを合わせた `busy`。**プロジェクトごとに持つ**
   （`actingIn`。`gh pr merge` は長いと 1 分かかり、ウィンドウに 1 つだと切り替えた先まで塞ぐ）。

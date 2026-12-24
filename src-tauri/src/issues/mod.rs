@@ -7,19 +7,11 @@
 //! 正規化する**。常駐もポーリングもしない（外部プロセスの起動を定期実行に混ぜない）。
 
 use crate::cache::ProbeRegistry;
+use crate::service_cli;
 use crate::types::{ShellConfig, first_line, install_key};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::Duration;
 use tauri::State;
-
-/// `gh` の一覧取得は実測で約 1 秒（`gh --version` は 0.14 秒）。ネットワークを伴うので
-/// 既定の 30 秒より短くするが、遅い回線でも 1 回は諦めない程度に取ってある。
-const LIST_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// マージとクローズ（#450）の時間切れ。**一覧より長く取る**: 切れた時点で GitHub の側では
-/// 済んでいることがあり、そのとき出るのは「失敗した」という嘘になる。
-const ACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// **CLI（`gh`）が見つかったシェルをプロセス単位で覚える**（`SearchState.detected` と同じ形）。
 /// Pinia のストアはウィンドウごとなので、フロントだけで覚えると同じリポジトリを N 枚
@@ -690,7 +682,7 @@ pub async fn issues_list(
     // 引数はすべてこちらが決めた定数か数値なので、シェルの行に埋めても注入の余地が無い。
     let line = forge.list_line(kind, limit.clamp(1, 200));
     tauri::async_runtime::spawn_blocking(move || {
-        let (code, stdout, stderr) = match shell.run_shell_line(&root, &line, LIST_TIMEOUT) {
+        let (code, stdout, stderr) = match service_cli::read(&shell, &root, &line) {
             Ok(v) => v,
             Err(e) => {
                 return IssueListResult {
@@ -744,7 +736,7 @@ pub async fn issues_view(
         .map_err(|e| e.to_string())?
 }
 
-/// `run_cli` の stdout を `parse` で読む（読み取りの `--json` 用。時間切れは一覧と同じ）。
+/// 読み取りの行を走らせ、stdout を `parse` で読む（`--json` 用。走らせ方は一覧と同じ `service_cli::read`）。
 /// 読めなかったときの文面（`parse_failure`）をここ 1 か所に置く。
 fn run_cli_parse<T>(
     forge: Forge,
@@ -753,7 +745,7 @@ fn run_cli_parse<T>(
     line: &str,
     parse: impl FnOnce(&str) -> Result<T, serde_json::Error>,
 ) -> Result<T, String> {
-    let stdout = run_cli(forge, shell, root, line, LIST_TIMEOUT)?;
+    let stdout = stdout_of(forge, line, service_cli::read(shell, root, line)?)?;
     parse(stdout.trim()).map_err(|e| parse_failure(forge, &e, line))
 }
 
@@ -767,16 +759,13 @@ fn run_cli_json<T: serde::de::DeserializeOwned>(
     run_cli_parse(forge, shell, root, line, |s| serde_json::from_str(s))
 }
 
-/// CLI の行を走らせて stdout を返す。**非 0 は `failure` の文面で `Err` にする**
+/// 走らせた結果から stdout を取り出す。**非 0 は `failure` の文面で `Err` にする**
 /// （失敗を値に載せる一覧だけは、これを通さず自前で組む）。
-fn run_cli(
+fn stdout_of(
     forge: Forge,
-    shell: &ShellConfig,
-    root: &str,
     line: &str,
-    timeout: Duration,
+    (code, stdout, stderr): (i32, String, String),
 ) -> Result<String, String> {
-    let (code, stdout, stderr) = shell.run_shell_line(root, line, timeout)?;
     if code != 0 {
         return Err(failure(forge, line, code, &stdout, &stderr));
     }
@@ -829,7 +818,7 @@ pub async fn issues_act(
     }
     let line = forge.act_line(action, &url);
     tauri::async_runtime::spawn_blocking(move || {
-        run_cli(forge, &shell, &root, &line, ACTION_TIMEOUT).map(|_| ())
+        stdout_of(forge, &line, service_cli::act(&shell, &root, &line)?).map(|_| ())
     })
     .await
     .map_err(|e| e.to_string())?

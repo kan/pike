@@ -3,6 +3,7 @@ export default {
   'common.ok': 'OK',
   'common.cancel': 'Cancel',
   'common.loading': 'Loading...',
+  'common.staleList': 'Showing the list fetched at {time}.',
   'common.openWithDefaultApp': 'Open with Default App',
   'common.save': 'Save',
   'common.delete': 'Delete',

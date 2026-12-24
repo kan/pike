@@ -3,6 +3,7 @@ export default {
   'common.ok': 'OK',
   'common.cancel': 'キャンセル',
   'common.loading': '読み込み中...',
+  'common.staleList': '{time} に取得した一覧を表示しています。',
   'common.openWithDefaultApp': '関連付けられたアプリで開く',
   'common.save': '保存',
   'common.delete': '削除',

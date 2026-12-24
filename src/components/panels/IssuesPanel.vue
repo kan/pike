@@ -25,6 +25,7 @@ import { useProjectStore } from '../../stores/project'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useTabStore } from '../../stores/tabs'
 import type { CheckState, IssueSummary, ReviewState } from '../../types/issues'
+import ListErrorStrip from '../ListErrorStrip.vue'
 
 const { t } = useI18n()
 const sidebar = useSidebarStore()
@@ -32,9 +33,9 @@ const issuesStore = useIssuesStore()
 const projectStore = useProjectStore()
 const tabStore = useTabStore()
 
-// 取得はパネルを開いたときと明示更新のときだけ（#278）。プロジェクト id をキーに含めるのは
-// TasksPanel と同じ理由で、`switchProject` が中身を捨てるため（開いたまま切り替えると、
-// 他に誰も取りに行かず空のまま座る）。
+// 取得はパネルを見せたときと明示更新のときだけ（#278）。プロジェクトの id と root をキーに
+// 含めるのは、一覧の鍵に入っているため（開いたまま変わると、他に誰も取りに行かず空のまま座る）。
+// 残してある一覧が新しければ取り直さない（`ensureLoaded`、#795）。
 //
 // **`visible` もキーに入れる。** サイドバーのアイコンは隠れてもこのパネルは残る
 // （開いているパネルは localStorage に残るし、パレットからも開ける）ので、条件を見ずに
@@ -47,10 +48,11 @@ watch(
   [
     () => sidebar.isVisible('issues'),
     () => projectStore.currentProject?.id,
+    () => projectStore.currentProject?.root,
     () => issuesStore.visible,
     () => issuesStore.kind,
   ],
-  ([shown, , visible]) => {
+  ([shown, , , visible]) => {
     if (shown && visible) void issuesStore.ensureLoaded()
   },
   { immediate: true },
@@ -267,7 +269,7 @@ function copyPrompt(issue: IssueSummary) {
         未インストール・未認証・権限なしはどれも 0 件になるので、理由を出さないと「issue が
         無い」と見分けが付かない（`ProviderRun.error` と同じ考え方）。2 行目は実行した行。
       -->
-      <div v-if="issuesStore.error" class="panel-error-strip selectable">{{ issuesStore.error }}</div>
+      <ListErrorStrip v-if="issuesStore.error" :error="issuesStore.error" :shown-since="issuesStore.shownSince" />
       <div v-if="emptyMessage" class="empty">{{ emptyMessage }}</div>
       <div
         v-for="row in rows"

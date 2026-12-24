@@ -10,18 +10,11 @@
 //! 行は再実行で渡す id を自分で持って運ぶ（`CiRun.rerun_ids`）。
 
 use crate::cache::ProbeRegistry;
+use crate::service_cli;
 use crate::types::{ShellConfig, first_line, install_key};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::State;
-
-/// 一覧と内訳の時間切れ。`gh run list` は実測で約 1 秒、`circleci run list` は約 0.7 秒
-/// （一覧はこれを 2 本続けて走らせる）。`issues` の `LIST_TIMEOUT` と同じ考え方で取ってある。
-const LIST_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// 再実行と中止の時間切れ。**一覧より長く取る**（`issues` の `ACTION_TIMEOUT` と同じ理由で、
-/// 切れた時点でサービスの側では済んでいることがある）。
-const ACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// 設定のディレクトリを見る時間切れ（WSL だけ。`has_command` の probe と同じ長さ）。
 const CONFIGS_TIMEOUT: Duration = Duration::from_secs(10);
@@ -613,17 +606,13 @@ fn is_no_runs(provider: Provider, stderr: &str) -> bool {
         && serde_json::from_str::<CcError>(stderr.trim()).is_ok_and(|e| e.code == "run.not_found")
 }
 
-/// CLI の行を走らせて stdout を返す。非 0 は `failure` の文面で `Err` にする。
-fn run_cli(
+/// 走らせた結果から stdout を取り出す。非 0 は `failure` の文面で `Err` にする。
+fn stdout_of(
     provider: Provider,
-    shell: &ShellConfig,
-    root: &str,
     line: &str,
-    timeout: Duration,
+    result: Result<(i32, String, String), String>,
 ) -> Result<String, String> {
-    let (code, stdout, stderr) = shell
-        .run_shell_line(root, line, timeout)
-        .map_err(|e| format!("{e}\n{line}"))?;
+    let (code, stdout, stderr) = result.map_err(|e| format!("{e}\n{line}"))?;
     if code != 0 {
         return Err(failure(provider, line, code, &stdout, &stderr));
     }
@@ -726,7 +715,7 @@ pub async fn ci_list(
             Err(e) => return failed(e),
         };
         let line = provider.list_line(limit.clamp(1, 100), branch.as_deref());
-        let (code, stdout, stderr) = match shell.run_shell_line(&root, &line, LIST_TIMEOUT) {
+        let (code, stdout, stderr) = match service_cli::read(&shell, &root, &line) {
             Ok(v) => v,
             Err(e) => return failed(format!("{e}\n{line}")),
         };
@@ -777,7 +766,7 @@ pub async fn ci_jobs(
     }
     let line = provider.jobs_line(&id);
     tauri::async_runtime::spawn_blocking(move || {
-        let stdout = run_cli(provider, &shell, &root, &line, LIST_TIMEOUT)?;
+        let stdout = stdout_of(provider, &line, service_cli::read(&shell, &root, &line))?;
         provider
             .parse_jobs(&stdout)
             .map_err(|e| format!("failed to parse {} output: {e}\n{line}", provider.bin()))
@@ -816,7 +805,7 @@ pub async fn ci_act(
         .ok_or_else(|| format!("unsupported CI action for {}", provider.bin()))?
         .join(" && ");
     tauri::async_runtime::spawn_blocking(move || {
-        run_cli(provider, &shell, &root, &line, ACTION_TIMEOUT).map(|_| ())
+        stdout_of(provider, &line, service_cli::act(&shell, &root, &line)).map(|_| ())
     })
     .await
     .map_err(|e| e.to_string())?
