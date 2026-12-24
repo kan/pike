@@ -27,6 +27,10 @@ diff タブは `git-diff.md`、ブランチグラフとコミットタブは `gi
 - Rust 側は `types.rs` の `git_args` が引数（`-c core.quotePath=false` と `-C <root>`）を組み、`ShellConfig::run*` が ShellConfig に応じて `wsl.exe git` / `git` を起動する（`git/mod.rs` の `run_git` / `run_git_network` / `run_git_raw_stdout` がその入口）。WSL で複数の git 呼び出しを 1 回の spawn にまとめる経路だけ、argv ではなく bash 行を組む `git_bash_prefix` を使う
 - ステータスバーにブランチ名+ダーティ表示、クリックでブランチ切替
 - ブランチ切替ドロップダウンのリモートブランチ対応（#197）: `git_branch_list` は `for-each-ref --format=%(refname) refs/heads refs/remotes` で `GitBranches { local, remote }` を返す（`<remote>/HEAD` は symbolic ref なので除外）。リモートは**ローカルに同名が無いものだけ**を「リモートブランチ」見出し配下に出し、選択で `git_checkout_track`（`git checkout --track origin/foo`）で追跡ローカルブランチを作って切替。ローカル名は git に決めさせる（`localBranchName` は表示判定専用のヘルパーで、リモート名にスラッシュを含む稀なケースでも checkout 側は壊れない）。既にローカルがある場合は `--track` が失敗するので `gitCheckout` にフォールバック。ドロップダウンを開くと `refreshRemoteBranches` が**既存の throttled `fetchInBackground`（60 秒間隔・focus 必須）**を再利用して fetch → 一覧再読込（開くたびに通信しない）。一覧は cached refs で即表示し、fetch は待たない。QuickOpen の `!` モードはローカルのみ
+- **ブランチと worktree のメニューは、一覧の取得を待たずに開く（#794）**。取得を待ってから開くと、参照の多いリポジトリや WSL で「押せたか分からない」時間ができる。前に取得した一覧があればそれを出し、取得が終わったら差し替える
+  - **一覧が今のリポジトリのものかを、ストアが鍵で確かめて出す**（`gitStore.branches` / `branchesLoaded` はプロジェクトの id と `activeRoot`、`worktreeStore.listed` はプロジェクトの id と root）。「取得中」と「ブランチが無い」はこれで見分ける。`branchesLoaded` が偽のときに `branches` の空を「無い」と読まないこと
+  - 描く行はローカルとリモートそれぞれ `MAX_BRANCH_ROWS`（`StatusBar.vue`）まで。超えたぶんは件数だけ出し、絞り込みは全件に効く
+  - 開いたままプロジェクトや worktree が替わったら閉じる（一覧を取り直す者がいない）
 - **ブランチの切り替えの入口は `gitStore.checkoutBranch` の 1 つ（#483）**。ステータスバーのセレクターと QuickOpen の `!` が通る。**入口を足すときも `gitCheckout` を直に呼ばない**（下の worktree の判定と失敗の知らせが抜ける）
   - **別の worktree が使っているブランチなら checkout せず、その worktree へ移る**（`worktreeStore.worktreeUsingBranch` → `setActiveWorktree`）。git は同じブランチを 2 つの worktree で checkout させず `is already used by worktree at '…'` で失敗する。セレクターはその行に worktree の名前を出す。セレクターを開くときと QuickOpen の `!` に入るときに worktree の一覧を読み直す（判定は一覧を見るので、古いと移らずに checkout が失敗する。**待たない**: `git worktree list` は WSL で遅い）。**別のプロジェクトの一覧では答えない**（`listedFor`。切り替え直後は前の一覧が残る）。要修復の worktree では `setActiveWorktree` が修復を案内するだけで `false` を返すので、「切り替えました」は出さない
   - **失敗はステータスバーにも出す**（`notifyCheckoutFailed`。原文は出さず、`classifyGitError` で見分けた概要と Git パネルへの案内だけ。知らせは 1 行で 480px を超えると切れるので、案内を先に置く。全文はツールチップ）。帯（`setFailure`）にも積む。セレクターを使う人はパネルを閉じていることが多く、帯だけだと「数秒後に元のブランチのまま」にしか見えない。通知は `runAction` の `onFail` で足す（`runAction` の後始末を写さない）
@@ -292,7 +296,7 @@ stdin を閉じるだけでは止まらない）が、`ssh-keygen` は askpass �
   - `.pike/` を作る側は **`lib/pikeDir.ts` の `ensurePikeDir`** を通す（`.gitignore` の設置込み）。手順を呼び出し側ごとに持つと複製になる
   - **usage の追従は `createUsageStore` が持つ**。工場側で `activeRoot` を watch し、取得中に root が変わったら結果を捨てて取り直す（`refreshGuard` は取得のあいだ立ちっぱなしなので、切り替え側から叩いても弾かれる）。**切り替え側から名指しで叩かないこと**: 「どの usage が root に依存するか」の知識が 2 箇所に分かれ、store を増やしたときに片方だけ漏れる。レートも同じ経路で追従する（取り直しても Rust のキャッシュが返す）
 - **追従させないもの**: worktree 一覧の取得（`gitWorktreeList` は main から引く）と `git.ts` の remoteUrl 記録（main のときだけ書く、が仕様）
-- `stores/worktree.ts`: worktree 一覧・`setActiveWorktree(w)`（`isMain` フラグで null/パスを決定。文字列一致に依存しない）・focus 連動ポーリング（`gitStore.status` が非 null の git リポジトリか、main 以外を参照しているときのみ。同一ウィンドウ内ターミナルでの `git worktree add` を反映、古い load 結果は projectId で stale ガード）
+- `stores/worktree.ts`: worktree 一覧・`setActiveWorktree(w)`（`isMain` フラグで null/パスを決定。文字列一致に依存しない）・focus 連動ポーリング（`gitStore.status` が非 null の git リポジトリか、main 以外を参照しているときのみ。同一ウィンドウ内ターミナルでの `git worktree add` を反映、古い load 結果はプロジェクトの id と root（`listKey`）で stale ガード）
 - ステータスバーの worktree セレクタ（`FolderGit2`、`showSelector`＝worktree が 2 つ以上か、main 以外を参照しているときに表示）。選択で 5 パネル + エディタを再読込
 - **参照中の worktree が消えたら main へ戻す（#570）**。判断は `loadWorktrees` が一覧を読んだあとの `returnToMainIfGone`。**読み始めてから参照先が変わっていたら判断しない**（作った直後に切り替えたのに、作る前に読み始めた一覧が後から返ると、作ったばかりの worktree から main へ戻してしまう）
   - **一覧に残っていても消えていることがある**: lock された worktree（Claude Code のエージェントのもの）は、ディレクトリを消しても `prunable` が付かず一覧に残る。そこで `gitStore.isRepo` が偽のときだけ `fsDirsExist` でディレクトリを確かめる（普段は確かめない。WSL では `wsl.exe` を起こす）

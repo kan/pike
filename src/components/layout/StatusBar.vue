@@ -246,16 +246,17 @@ watch(
 const showWorktrees = ref(false)
 
 const worktreeLabel = computed(() => {
-  const active = worktreeStore.worktrees.find((w) => worktreeStore.isActive(w))
+  const active = worktreeStore.listed && worktreeStore.worktrees.find((w) => worktreeStore.isActive(w))
   if (active) return basename(active.path)
   const root = projectStore.activeRoot
   return root ? basename(root) : ''
 })
 
-async function openWorktreeSwitcher() {
-  await worktreeStore.loadWorktrees()
+/** 一覧の取得を待たずに開く（#794）。ブランチのメニュー（`openBranchSwitcher`）と同じ。 */
+function openWorktreeSwitcher() {
   showWorktrees.value = true
   nextTick(() => window.addEventListener('mousedown', closeWorktrees))
+  void worktreeStore.loadWorktrees()
 }
 
 function closeWorktrees() {
@@ -417,20 +418,46 @@ const worktreeNames = computed(() => {
   return names
 })
 
+/**
+ * メニューに描く行の上限（ローカルとリモートそれぞれ）（#794）。1 行がボタン 2 つとアイコンを
+ * 持つので、数千件をそのまま描くと開いた直後に固まる。残りは件数を出し、絞り込みで探してもらう。
+ */
+const MAX_BRANCH_ROWS = 200
+
+const shownBranches = computed(() => filteredBranches.value.slice(0, MAX_BRANCH_ROWS))
+const shownRemoteBranches = computed(() => filteredRemoteBranches.value.slice(0, MAX_BRANCH_ROWS))
+const hiddenBranchCount = computed(
+  () =>
+    filteredBranches.value.length -
+    shownBranches.value.length +
+    (filteredRemoteBranches.value.length - shownRemoteBranches.value.length),
+)
+
+/**
+ * 一覧の取得を待たずに開く（#794）。前に取得した一覧があればそれが出て、取得が終わると
+ * 差し替わる。取得の後にこの関数が `showBranches` を触らないので、待つあいだに閉じても開き直さない。
+ */
 async function openBranchSwitcher() {
-  // worktree の一覧も読み直す: 使用中の印はそれを見るので、古いと印が付かない。**待たない**
-  // （`git worktree list` は WSL で遅い）。読み終われば印が付く。
-  void worktreeStore.loadWorktrees()
-  await gitStore.loadBranches()
   branchQuery.value = ''
   showBranches.value = true
   nextTick(() => {
     window.addEventListener('mousedown', closeBranches)
   })
+  // worktree の一覧も読み直す: 使用中の印はそれを見るので、古いと印が付かない。**待たない**
+  // （`git worktree list` は WSL で遅い）。読み終われば印が付く。
+  void worktreeStore.loadWorktrees()
+  await gitStore.loadBranches()
   // The list is already usable from the cached refs; pick up branches pushed
   // since the last fetch in the background.
-  void gitStore.refreshRemoteBranches()
+  if (showBranches.value) void gitStore.refreshRemoteBranches()
 }
+
+// 開いたままプロジェクトや worktree が切り替わったら閉じる（ショートカットでも切り替わる）。
+// 切り替え先の一覧を取りに行く者がいないと、読み込み中のまま残る。
+watch([() => projectStore.currentProject?.id, () => projectStore.activeRoot], () => {
+  closeBranches()
+  closeWorktrees()
+})
 
 function closeBranches() {
   showBranches.value = false
@@ -690,7 +717,8 @@ onUnmounted(() => {
           <div class="branch-list">
             <!-- 行とコピー・ゴミ箱は兄弟に置く（ボタンの中にボタンは置けない）。ゴミ箱は main・参照中・
                  要修復の行には出さない（#478。参照中は先に切り替えてもらう）。 -->
-            <div v-for="w in worktreeStore.worktrees" :key="w.path" class="option-row">
+            <div v-if="!worktreeStore.listed" class="branch-empty">{{ t('common.loading') }}</div>
+            <div v-for="w in worktreeStore.listed ? worktreeStore.worktrees : []" :key="w.path" class="option-row">
               <button
                 class="branch-option worktree-option"
                 :class="{ current: worktreeStore.isActive(w), 'needs-repair': w.needsRepair }"
@@ -749,7 +777,7 @@ onUnmounted(() => {
             :placeholder="t('git.switchBranch')"
           />
           <div class="branch-list">
-            <div v-for="b in filteredBranches" :key="b" class="option-row">
+            <div v-for="b in shownBranches" :key="b" class="option-row">
               <button
                 class="branch-option"
                 :class="{ current: b === gitStore.status?.branch }"
@@ -777,7 +805,7 @@ onUnmounted(() => {
                   class="spin-icon"
                 />
               </div>
-              <div v-for="b in filteredRemoteBranches" :key="b" class="option-row">
+              <div v-for="b in shownRemoteBranches" :key="b" class="option-row">
                 <button
                   class="branch-option remote-option"
                   :title="t('git.checkoutRemoteHint', { branch: localBranchName(b) })"
@@ -791,8 +819,12 @@ onUnmounted(() => {
                 </button>
               </div>
             </template>
+            <div v-if="hiddenBranchCount > 0" class="branch-empty">
+              {{ t('git.moreBranches', { count: hiddenBranchCount }) }}
+            </div>
+            <div v-if="!gitStore.branchesLoaded" class="branch-empty">{{ t('common.loading') }}</div>
             <div
-              v-if="!filteredBranches.length && !filteredRemoteBranches.length"
+              v-else-if="!filteredBranches.length && !filteredRemoteBranches.length"
               class="branch-empty"
             >{{ t('git.noBranches') }}</div>
           </div>

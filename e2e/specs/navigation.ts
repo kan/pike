@@ -156,6 +156,8 @@ describe('screenshots: branch switcher', () => {
       await selector.waitForDisplayed({ timeout: 10_000 })
       await selector.click()
       await $('.branch-dropdown').waitForDisplayed({ timeout: 10_000 })
+      // メニューは一覧の取得を待たずに開く（#794）。一覧が出てから、取得中の印が消えるのを待つ。
+      await $('.branch-dropdown .remote-option').waitForDisplayed({ timeout: 10_000 })
       // 取得中スピナーはアニメーションなので、消えるまで待たないと実行ごとに差分が出る。
       await browser.waitUntil(async () => !(await $('.branch-dropdown .spin-icon').isExisting()), {
         timeout: 10_000,
