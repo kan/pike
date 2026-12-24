@@ -303,8 +303,17 @@ export function stampRelease(text, { version, current, repo, date }) {
     throw new ReleaseError(
       `CHANGELOG.md already has ${sections}, newer than the latest tag v${current}: ` +
         'a release pull request was merged but not tagged. ' +
-        `Re-run the tagpr run of the merge commit for ${untagged[0]} first (or push the tag again) ` +
-        'instead of merging a new release pull request',
+        `If the tagpr run of the merge commit for ${untagged[0]} is still waiting or running, it makes the tag. ` +
+        'Otherwise re-run it (or push the tag again) instead of merging a new release pull request',
+    );
+  }
+  // **提案する版の節が既にあれば落とす。** 上の検査が効いていれば、ここに当たるのはタグが 1 つも
+  // 無い repo で、tagpr の提案が古い節の版と重なったとき。通すと同じ版の節とリンクが 2 つずつでき、
+  // タグを打った後の `release-notes.mjs` が「節が 2 つ」で落ちる
+  if (findSection(text, version) !== null) {
+    throw new ReleaseError(
+      `CHANGELOG.md already has "## [${version}]", the version tagpr proposes. ` +
+        `Tag the commit that released it as v${version} first, so that tagpr proposes the next version`,
     );
   }
   // 無いか空なら、ここで理由を出して落ちる
