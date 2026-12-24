@@ -51,9 +51,19 @@ export const useWorktreeStore = defineStore('worktree', () => {
   /**
    * `worktrees` がどのプロジェクトの一覧か（#478）。**プロジェクトを切り替えても一覧は
    * 読み直しが返るまで前のまま**（`reset` はプロジェクトが無くなったときだけ）なので、
-   * 作成の基準（main の worktree）を一覧から引く側はこれを確かめる。
+   * 作成の基準（main の worktree）を一覧から引く側はこれを確かめる。値は `listKey`。
    */
-  let listedFor: string | null = null
+  const listedFor = ref<string | null>(null)
+  /** ルートも含める。プロジェクトのルートを編集すると、id は同じまま別のリポジトリになる。 */
+  const listKey = (project: { id: string; root: string }) => `${project.id}\n${project.root}`
+  /**
+   * `worktrees` が今のプロジェクトのものか（#794）。偽のあいだ、セレクタは前のプロジェクトの
+   * 一覧の代わりに読み込み中を出す。
+   */
+  const listed = computed(() => {
+    const project = useProjectStore().currentProject
+    return !!project && listedFor.value === listKey(project)
+  })
 
   /**
    * ステータスバーに worktree のセレクタを出すか。worktree が 2 つ以上あるときと、main 以外を
@@ -82,8 +92,7 @@ export const useWorktreeStore = defineStore('worktree', () => {
    * 同じ名前のブランチがあると、別のリポジトリの worktree へ移してしまう）。
    */
   function worktreeUsingBranch(branch: string): GitWorktree | null {
-    const projectId = useProjectStore().currentProject?.id
-    if (!projectId || listedFor !== projectId) return null
+    if (!listed.value) return null
     return worktrees.value.find((w) => !w.isBare && w.branch === branch && !isActive(w)) ?? null
   }
 
@@ -95,7 +104,11 @@ export const useWorktreeStore = defineStore('worktree', () => {
       return
     }
     loading.value = true
-    const projectId = project.id
+    const key = listKey(project)
+    const stillHere = () => {
+      const now = projectStore.currentProject
+      return !!now && listKey(now) === key
+    }
     // 読んでいるあいだに切り替えられたら、消えたかどうかをこの一覧では判断しない
     // （作った直後の worktree へ切り替えたのに、作る前に読み始めた一覧が後から返る）。
     const activeAtStart = projectStore.activeWorktreeRoot
@@ -104,17 +117,17 @@ export const useWorktreeStore = defineStore('worktree', () => {
       const sep = pathSep(project.shell)
       const list = await gitWorktreeList(project.root, project.shell)
       // Drop a result that arrived after the project changed/closed.
-      if (projectStore.currentProject?.id !== projectId) return
+      if (!stillHere()) return
       worktrees.value = list.map((w) => ({ ...w, path: normalizeSep(w.path, sep) }))
-      listedFor = projectId
+      listedFor.value = key
       checkGone = activeAtStart !== null && projectStore.activeWorktreeRoot === activeAtStart
     } catch {
       // main 以外を参照しているあいだは、読めなくても前の一覧を残す（#570）。空にすると
       // セレクタに main の行が無くなり、手で戻る入口も消える。
-      const keep = projectStore.activeWorktreeRoot !== null && listedFor === projectId
-      if (projectStore.currentProject?.id === projectId && !keep) {
+      const keep = projectStore.activeWorktreeRoot !== null && listedFor.value === key
+      if (stillHere() && !keep) {
         worktrees.value = []
-        listedFor = projectId
+        listedFor.value = key
       }
     } finally {
       loading.value = false
@@ -224,8 +237,8 @@ export const useWorktreeStore = defineStore('worktree', () => {
 
   /** main の worktree のルート。一覧がこのプロジェクトのものでなければプロジェクトのルート。 */
   function mainRoot(project: { id: string; root: string }): string {
-    const listed = listedFor === project.id ? worktrees.value : []
-    return listed.find((w) => w.isMain)?.path ?? project.root
+    const own = listedFor.value === listKey(project) ? worktrees.value : []
+    return own.find((w) => w.isMain)?.path ?? project.root
   }
 
   /**
@@ -347,7 +360,7 @@ export const useWorktreeStore = defineStore('worktree', () => {
 
   function reset() {
     worktrees.value = []
-    listedFor = null
+    listedFor.value = null
   }
 
   // Worktrees are usually added/removed from a terminal in the same window, so
@@ -378,6 +391,7 @@ export const useWorktreeStore = defineStore('worktree', () => {
 
   return {
     worktrees,
+    listed,
     loading,
     showSelector,
     isActive,

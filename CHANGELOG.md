@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Features
+
+- **ステータスバーのブランチと worktree のメニューを、押すとすぐに開くようにした**：これまでは一覧を取得し終わるまで開きませんでした。前に取得した一覧があれば先に表示し、取得が終わると差し替えます。並べるブランチはローカルとリモートそれぞれ 200 件までで、残りは絞り込んで探せます (#794)
+
 ## [0.82.0] - 2026-12-22
 
 ### Features

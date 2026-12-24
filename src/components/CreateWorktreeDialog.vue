@@ -203,7 +203,8 @@ function onKeydown(e: KeyboardEvent) {
                 @click="base = b"
               >{{ b }}</button>
             </template>
-            <div v-if="!localCandidates.length && !remoteCandidates.length" class="branch-empty">
+            <div v-if="!gitStore.branchesLoaded" class="branch-empty">{{ t('common.loading') }}</div>
+            <div v-else-if="!localCandidates.length && !remoteCandidates.length" class="branch-empty">
               {{ t('git.noBranches') }}
             </div>
           </div>

@@ -930,6 +930,7 @@ export default {
   'changesTab.loadFailed': '差分を取得できませんでした',
   'git.switchBranch': 'ブランチを切替...',
   'git.noBranches': 'ブランチが見つかりません',
+  'git.moreBranches': 'ほか {count} 件。入力して絞り込めます',
   'git.remoteBranches': 'リモートブランチ',
   'git.checkoutRemoteHint': '追跡ブランチ {branch} を作成して切替',
   'git.copyBranchName': 'ブランチ名をコピー',
