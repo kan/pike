@@ -60,7 +60,7 @@ gh run list --workflow tagpr.yml --branch main -L 3
 tagpr を走らせずに notice を出して success で終わる（リリースの直後はそうなる。リリース PR は作られない。
 kan/tagpr-scripts#13）。`credits` ジョブ（クレジットの生成。ネットワークに出る）が落ちていたら、
 一時的な失敗ならその run を再実行する。「タグより新しい版の節がある」で落ちていたら、手順 6 の
-「cancelled になっていたら」を見る。
+「落ちたか、手で取り消されていたら」を見る。
 
 **版が正しいか**（PR のタイトルの `vX.Y.Z`）。機能の PR（`enhancement`）があれば minor、無ければ patch に
 なる。違うときは `tauri.conf.json` を手で直さず、リリース PR にラベルを付ける:
@@ -180,16 +180,16 @@ Release の中は `draft`（ドラフトを 1 つ作る）→ `build`（Windows 
 ジョブを権限と鍵ごとに分けた理由は `.claude/rules/build.md`。
 **macOS 版も Developer ID 署名・公証済みで、updater の対象**（#283。詳細は `.claude/rules/build.md`）。
 
-**マージの tagpr の run が cancelled になっていたら**（待っている間に main へ push が来ると、GitHub は
-古いほうを取り消す）、タグは打たれていない。**次の tagpr の run が、取り消されたマージの run を再実行して
-タグを打たせる**（kan/tagpr-scripts#4。正本は `scripts/tagpr/README.md` の「A missed tag is made by
-re-running the run of its merge」）。マージコミットの tagpr の run（同じ run の新しい attempt）が success になり、
-タグが打たれ、Release が起動したことを見届ける。後の run が warning を出して「タグより新しい版の節がある」で
-赤になっていたら、再実行できなかった印なので、そのときだけマージコミットの run を手で再実行する
-（`gh run rerun <run id>`）。**新しいリリース PR をマージしてやり過ごさない**（打たれていない版の上に次の版を
-重ねることになる）。
+**マージの tagpr の run が落ちたか、手で取り消されていたら**、タグは打たれていない。自動では再実行されない
+ので、マージコミットの run を手で再実行する（`gh run rerun <run id>`。落ちたときは原因を直してから）。
+その run（同じ run の新しい attempt）が success になり、タグが打たれ、Release が起動したことを見届ける。
+**新しいリリース PR をマージしてやり過ごさない**（打たれていない版の上に次の版を重ねることになる）。
 
-再実行できなかったときなどは、打たれていない版の上で作り直された、版だけ上がったリリース PR が draft で
+後の push はマージの run を取り消さない（kan/tagpr-scripts#27。詳しくは `scripts/tagpr/README.md` の
+「Runs wait in a queue」）。後の push の run が先に走ると「タグより新しい版の節がある」で赤になるが、
+待っているマージの run がタグを打つので、赤い run は再実行しなくてよい。
+
+タグが打たれるまでの間に、打たれていない版の上で作り直された、版だけ上がったリリース PR が draft で
 残ることがある。**その PR はマージしない。** タグが打たれた後、main への push で成功した run がコメントを付けて閉じる（扱いの正本は
 `scripts/tagpr/README.md` の「The tagpr workflow」。kan/tagpr-scripts#11）。閉じられる前も、閉じた後に
 開き直しても、マージしない。
