@@ -5,11 +5,22 @@ import { useFocusPolling } from '../composables/useFocusPolling'
 import { fsWatcher } from '../composables/useFsWatcher'
 import { t } from '../i18n'
 import { ciConfigsMayHaveChanged } from '../lib/ciConfigs'
+import {
+  createListCache,
+  emptyRemoteList,
+  fetchInto,
+  invalidateList,
+  needsFetch,
+  projectListKey,
+  RETRY_AFTER_ERROR_MS,
+  type RemoteList,
+  staleSince,
+} from '../lib/listCache'
 import { fuzzyMatch } from '../lib/paths'
 import { loadJson, saveJson } from '../lib/storage'
 import { ciAct, ciCircleciAvailable, ciConfigs, ciJobs, ciList } from '../lib/tauri'
 import type { CiAction, CiConfigs, CiJob, CiProvider, CiRun, CiState } from '../types/ci'
-import { shellToPlatform } from '../types/tab'
+import { type ShellType, shellToPlatform } from '../types/tab'
 import { useGitStore } from './git'
 import { useIssuesStore } from './issues'
 import { useProjectStore } from './project'
@@ -59,23 +70,28 @@ interface JobsEntry {
 }
 
 /**
- * CI ごとの一覧。**取得の状態も CI ごとに持つ**（`stores/issues.ts` の `KindList` と同じ理由で、
- * 1 本を共有すると、片方の取得中にタブを切り替えたとき、もう片方を取りに行く者が居なくなる）。
+ * 残してある一覧を、パネルを見せるときに裏で取り直すまでの時間（#795）。issue の一覧（5 分）より
+ * 短いのは、run の状態のほうが早く変わるため。
  */
-interface ProviderList {
-  items: CiRun[]
-  error: string | null
-  loading: boolean
+const MAX_AGE_MS = 60_000
+
+/** run の一覧と、それに付く状態。鍵は `listKey`。 */
+interface RunList extends RemoteList<CiRun> {
   /** 今の取得がポーリングによるものか。ヘッダの更新ボタンを 15 秒ごとに回さないために見る。 */
   silent: boolean
-  loaded: boolean
-  seq: number
   /** 開いている run（id → job）。 */
   jobs: Map<string, JobsEntry>
 }
 
-function emptyList(): ProviderList {
-  return { items: [], error: null, loading: false, silent: false, loaded: false, seq: 0, jobs: new Map() }
+function emptyList(): RunList {
+  return { ...emptyRemoteList<CiRun>(), silent: false, jobs: new Map() }
+}
+
+/** どこで何を取るか。取得を始めた時点で固定する（待つあいだにプロジェクトを切り替えられる）。 */
+interface Source {
+  shell: ShellType
+  root: string
+  provider: CiProvider
 }
 
 /**
@@ -90,7 +106,8 @@ function emptyList(): ProviderList {
  * 足すとき（#541 の段階 3）はここを「GitHub の CLI が使えるか」を聞く形に直すこと。直さないと、
  * `.github/workflows/` を持つ GitLab のリポジトリで GitHub Actions のタブが出て `gh run` が走る。
  *
- * **取得はパネルを開いたとき・更新ボタン・実行中の run があるあいだのポーリング**（`shouldPoll`）。
+ * **取得はパネルを見せたとき（未取得か、`MAX_AGE_MS` を過ぎた一覧だけ）・更新ボタン・実行中の run が
+ * あるあいだのポーリング**（`shouldPoll`）。
  * issue パネルと違って定期実行を持つのは、run が終わるのを待つ使い方があるため（利用者の判断）。
  * 実行中のものが無ければ外部プロセスは起こさない。
  */
@@ -152,11 +169,29 @@ export const useCiStore = defineStore('ci', () => {
     available.value.includes(chosen.value) ? chosen.value : (available.value[0] ?? null),
   )
 
-  const lists = reactive<Record<CiProvider, ProviderList>>({ github: emptyList(), circleci: emptyList() })
-  const current = computed(() => (provider.value ? lists[provider.value] : null))
+  const lists = createListCache(emptyList)
+
+  /**
+   * 今のプロジェクトの、`p` の一覧を残す鍵（#795）。**取得の状態も CI ごとに持つ**（理由は
+   * `stores/issues.ts` の `listKey`）。ブランチの絞り込みも入れる（絞った一覧は別物になる）。
+   *
+   * `branchPending` のあいだは、ブランチ名に使えない `?` を付けた別の鍵にする。絞らない一覧の鍵に
+   * すると、前に取った全ブランチの一覧が一瞬見える。鍵を無しにすると、git の status が
+   * 取れないままのとき、更新ボタンを押しても何も取れない。
+   */
+  const listKey = (p: CiProvider) => {
+    const project = projectStore.currentProject
+    return project ? projectListKey(project, p, branchPending.value ? '?' : (branchFilter.value ?? '')) : null
+  }
+  const current = computed(() => {
+    const key = provider.value && listKey(provider.value)
+    return key ? lists.peek(key) : null
+  })
   const runs = computed(() => current.value?.items ?? [])
   const error = computed(() => current.value?.error ?? null)
   const loading = computed(() => current.value?.loading ?? false)
+  /** 取得に失敗して前の一覧を出しているとき、それを取った時刻（epoch ms）。 */
+  const shownSince = computed(() => staleSince(current.value))
 
   /** 再実行や中止の最中のプロジェクト（`issuesStore` の `actingIn` と同じ形・同じ理由）。 */
   const actingIn = reactive(new Set<string>())
@@ -264,26 +299,31 @@ export const useCiStore = defineStore('ci', () => {
     await Promise.all(probes)
   }
 
+  /** 今のプロジェクトで `p` を取るときの `Source`。使えない CI なら null。 */
+  function sourceOf(p: CiProvider | null): Source | null {
+    const project = projectStore.currentProject
+    if (!project || !p || !available.value.includes(p)) return null
+    return { shell: project.shell, root: projectStore.activeRoot, provider: p }
+  }
+
   /**
    * 開いている run の job を取る。**応答は取りに行った一覧の、その時点で開いている行にだけ
-   * 入れる**（待っているあいだに閉じられたり、プロジェクトを切り替えられたりする）。
+   * 入れる**（待っているあいだに閉じられたりする）。
    */
-  async function loadJobs(p: CiProvider, run: CiRun): Promise<void> {
-    const project = projectStore.currentProject
-    const list = lists[p]
+  async function loadJobs(source: Source, list: RunList, run: CiRun): Promise<void> {
     const entry = list.jobs.get(run.id)
-    if (!project || !entry || entry.loading) return
+    if (!entry || entry.loading) return
     entry.loading = true
     entry.forState = run.state
     // 取り直しのあいだも、読めていた中身は残す（消すと行が畳まれて見える）。
     // **一覧の seq とは突き合わせない**: 一覧はポーリングで 15 秒ごとに取り直すので、seq で
-    // 捨てると `loading` を下ろす者が居なくなる。行を閉じたときと `clear()`（Map ごと
-    // 作り直す）は、`entry` が入れ替わることで見分けが付く。
+    // 捨てると `loading` を下ろす者が居なくなる。行を閉じたことは、`entry` が入れ替わる
+    // ことで見分けが付く。
     const settle = (patch: Partial<JobsEntry>) => {
       if (list.jobs.get(run.id) === entry) Object.assign(entry, patch, { loading: false })
     }
     try {
-      const jobs = await ciJobs(project.shell, projectStore.activeRoot, p, run.id)
+      const jobs = await ciJobs(source.shell, source.root, source.provider, run.id)
       settle({ jobs, error: null })
     } catch (e) {
       settle({ error: String(e) })
@@ -292,12 +332,11 @@ export const useCiStore = defineStore('ci', () => {
 
   /** 行を開閉する。開いたときに job を取る。 */
   function toggleExpanded(run: CiRun) {
-    const p = provider.value
-    if (!p) return
-    const list = lists[p]
-    if (list.jobs.delete(run.id)) return
+    const list = current.value
+    const source = sourceOf(provider.value)
+    if (!list || !source || list.jobs.delete(run.id)) return
     list.jobs.set(run.id, { jobs: null, error: null, loading: false, forState: run.state })
-    void loadJobs(p, run)
+    void loadJobs(source, list, run)
   }
 
   /**
@@ -305,49 +344,36 @@ export const useCiStore = defineStore('ci', () => {
    * 状態が変わった run だけ**（終わった run の job は変わらないので、ポーリングのたびに
    * CLI を起こさない）。一覧から消えた run の行は捨てる。
    */
-  function syncJobs(p: CiProvider) {
-    const list = lists[p]
+  function syncJobs(source: Source, list: RunList) {
     for (const [id, entry] of list.jobs) {
       const run = list.items.find((r) => r.id === id)
       if (!run) list.jobs.delete(id)
-      else if (run.state === 'running' || run.state !== entry.forState) void loadJobs(p, run)
+      else if (run.state === 'running' || run.state !== entry.forState) void loadJobs(source, list, run)
     }
   }
 
   /**
-   * 取得の本体。`loading` の規約は `stores/issues.ts` の `load` と同じ（seq を進めた者が持ち、
-   * 古くなった取得は下ろさない。`clear()` が下ろす）。
+   * 取得の本体（`loading` と、古い応答の扱いは `fetchInto`）。
    *
-   * 一覧は呼んだ時点の CI に固定して書き込む（取得中にタブを切り替えても、応答は取りに
-   * 行った側へ入る）。
+   * 書き込み先は呼んだ時点の一覧に固定する（取得中にタブやプロジェクトを切り替えても、
+   * 応答は取りに行った側へ入る）。
    */
   async function load(silent = false, p: CiProvider | null = provider.value): Promise<void> {
-    if (!p) return
-    const list = lists[p]
-    const mySeq = ++list.seq
-    list.loading = true
+    const source = sourceOf(p)
+    const key = source && listKey(source.provider)
+    if (!source || !key) return
+    const list = lists.take(key)
+    const branch = branchFilter.value
     list.silent = silent
-    try {
-      const project = projectStore.currentProject
-      if (!project || !available.value.includes(p)) {
-        list.items = []
-        list.error = null
-        return
-      }
-      const result = await ciList(project.shell, projectStore.activeRoot, p, LIMIT, branchFilter.value)
-      if (mySeq !== list.seq) return
-      list.items = result.runs
-      list.error = result.error
-      list.loaded = true
-      syncJobs(p)
-    } catch (e) {
-      if (mySeq !== list.seq) return
-      list.items = []
-      list.error = String(e)
-      list.loaded = true
-    } finally {
-      if (mySeq === list.seq) list.loading = false
-    }
+    const updated = await fetchInto(list, async () => {
+      const result = await ciList(source.shell, source.root, source.provider, LIMIT, branch)
+      return { items: result.runs, error: result.error }
+    })
+    if (!updated) return
+    if (list === current.value) syncJobs(source, list)
+    // もう見せていない一覧の job は取らない（行の数だけ CLI が起きる）。戻ったときに
+    // 一覧から取り直させて、そこで合わせる。
+    else if (list.jobs.size) list.stale = true
   }
 
   /** 更新ボタン。設定と CLI の検出もやり直す（CLI を入れたあと、ここから戻れるように）。 */
@@ -362,10 +388,9 @@ export const useCiStore = defineStore('ci', () => {
     await load()
   }
 
-  /** パネルを開いたときの取得。今の CI をまだ 1 回も取っていないときだけ走る。 */
+  /** パネルを見せるときの取得。残してある一覧が使えるなら走らない（`needsFetch`）。 */
   async function ensureLoaded(): Promise<void> {
-    if (!current.value || current.value.loaded || current.value.loading || branchPending.value) return
-    await load()
+    if (!branchPending.value && needsFetch(current.value, MAX_AGE_MS)) await load()
   }
 
   /**
@@ -375,15 +400,16 @@ export const useCiStore = defineStore('ci', () => {
    * 進んだら失敗しても取り直す。
    *
    * **済んだ行は落とさない**（issue のクローズと違い、再実行も中止も行は残って状態が変わる）。
-   * 代わりに `watchUntil` を立てて、変化が一覧に出るまでポーリングを続ける。
+   * 代わりに `watchUntil` を立てて、変化が一覧に出るまでポーリングを続ける。古い印は、
+   * ほかのブランチで絞った一覧にも付ける（同じ run が載っている）。
    */
   async function act(ask: () => Promise<{ action: CiAction; ids: string[] } | null>): Promise<void> {
     const project = projectStore.currentProject
     const p = provider.value
     if (!project || !p || actingIn.has(project.id)) return
     const { id, shell } = project
+    const allBranches = projectListKey(project, p, '')
     const root = projectStore.activeRoot
-    const stillHere = () => projectStore.currentProject?.id === id
     let attempted = false
     actingIn.add(id)
     try {
@@ -395,26 +421,28 @@ export const useCiStore = defineStore('ci', () => {
       await infoDialog(t('ci.actionFailed', { error: String(e) }))
     } finally {
       actingIn.delete(id)
-      if (attempted && stillHere()) {
-        watchUntil.value = Date.now() + WATCH_AFTER_ACT_MS
-        void load(false, p)
+      if (attempted) {
+        for (const list of lists.matching(allBranches)) invalidateList(list)
+        watchUntil.set(id, Date.now() + WATCH_AFTER_ACT_MS)
+        if (projectStore.currentProject?.id === id) void load(false, p)
       }
     }
   }
 
+  /** プロジェクトを切り替えるときに、見せ方だけを戻す。**一覧は捨てない**（#795）。 */
   function clear() {
-    for (const list of Object.values(lists)) {
-      // seq を進めてから下ろす（理由は `stores/issues.ts` の `clear`）。
-      Object.assign(list, emptyList(), { seq: list.seq + 1 })
-    }
     filter.value = ''
-    watchUntil.value = 0
   }
 
   // --- ポーリング ---------------------------------------------------------------
 
-  /** 操作の直後に、実行中の run が無くても取り直しを続ける期限（epoch ms。0 は無し）。 */
-  const watchUntil = ref(0)
+  /**
+   * 操作の直後に、実行中の run が無くても取り直しを続ける期限（プロジェクトの id → epoch ms）。
+   * **切り替えても消さない**: 操作の直後に取った一覧はまだ古いことがあり、残しておくので、
+   * 消すと戻ったときに「新しい一覧」として出たまま取り直されない。
+   */
+  const watchUntil = reactive(new Map<string, number>())
+  const watching = computed(() => watchUntil.has(projectStore.currentProject?.id ?? ''))
   const panelOpen = computed(() => useSidebarStore().isVisible('ci'))
   const hasRunning = computed(() => runs.value.some((r) => r.state === 'running'))
 
@@ -423,12 +451,21 @@ export const useCiStore = defineStore('ci', () => {
    * `useFocusPolling` が見る）。全部終わったら止まるので、見ているだけの人に外部プロセスの
    * 起動を払わせない。
    */
-  const shouldPoll = computed(() => panelOpen.value && visible.value && (hasRunning.value || watchUntil.value > 0))
+  const shouldPoll = computed(() => panelOpen.value && visible.value && (hasRunning.value || watching.value))
 
   function tick() {
-    if (watchUntil.value && Date.now() > watchUntil.value) watchUntil.value = 0
     // 取得中なら重ねない（遅い回線で、前の応答を待たずに次を撃つことになる）。
     if (!shouldPoll.value || loading.value) return
+    // 取ったばかりの一覧は取り直さない（プロジェクトを切り替えてもタイマーの周期は変わらない）。
+    // 失敗のあとは間を空ける: 前の一覧を残すので実行中の run が見えたままで、ポーリングが
+    // 止まらない。半周期の余裕は、タイマーのわずかなずれで 1 周ぶん余計に待たないため。
+    const list = current.value
+    const wait = list?.error ? RETRY_AFTER_ERROR_MS : POLL_MS
+    if (list && Date.now() - list.triedAt < wait - POLL_MS / 2) return
+    // 期限が切れていても、この 1 回は取る（別のプロジェクトを見ているあいだに切れていると、
+    // 操作のあとの状態をまだ 1 度も取れていないことがある）。
+    const id = projectStore.currentProject?.id
+    if (id && Date.now() > (watchUntil.get(id) ?? Number.POSITIVE_INFINITY)) watchUntil.delete(id)
     void load(true)
   }
 
@@ -484,13 +521,11 @@ export const useCiStore = defineStore('ci', () => {
   // 最初の問い合わせが失敗して何も覚えていないとき（distro が落ちていた等）も、ここで聞く。
   fsWatcher.onResync(scheduleRecheck)
 
-  // ブランチの絞り込みが変わったら、取ってある一覧は別物になる。**両方の CI を捨てる**
-  // （出していないほうは、次にタブを切り替えたときに `ensureLoaded` が取り直す）。
+  // ブランチの絞り込みが変わったら、出すのは別の一覧になる（鍵が変わる）ので、要れば取る。
   // `branchPending` も見るのは、detached のように「status は届いたが絞り込みは null のまま」の
   // とき、待たせていた最初の取得を始める者が要るため。
-  watch([branchFilter, branchPending], ([, pending]) => {
-    for (const list of Object.values(lists)) list.loaded = false
-    if (!pending && panelOpen.value && visible.value) void load()
+  watch([branchFilter, branchPending], () => {
+    if (panelOpen.value && visible.value) void ensureLoaded()
   })
 
   return {
@@ -502,6 +537,7 @@ export const useCiStore = defineStore('ci', () => {
     runs,
     filtered,
     error,
+    shownSince,
     loading,
     acting,
     busy,

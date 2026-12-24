@@ -24,6 +24,7 @@ import { useProjectStore } from '../../stores/project'
 import { useSidebarStore } from '../../stores/sidebar'
 import { useTabStore } from '../../stores/tabs'
 import type { CiJob, CiProvider, CiRun, CiState } from '../../types/ci'
+import ListErrorStrip from '../ListErrorStrip.vue'
 
 const { t } = useI18n()
 const sidebar = useSidebarStore()
@@ -35,8 +36,14 @@ const tabStore = useTabStore()
 // なったとき・CI のタブを切り替えたとき）。理由は `IssuesPanel.vue` の同じ watcher が正本。
 // 実行中の run があるあいだのポーリングは、ストアが自分で回す。
 watch(
-  [() => sidebar.isVisible('ci'), () => projectStore.currentProject?.id, () => ciStore.visible, () => ciStore.provider],
-  ([shown, , visible]) => {
+  [
+    () => sidebar.isVisible('ci'),
+    () => projectStore.currentProject?.id,
+    () => projectStore.currentProject?.root,
+    () => ciStore.visible,
+    () => ciStore.provider,
+  ],
+  ([shown, , , visible]) => {
     if (shown && visible) void ciStore.ensureLoaded()
   },
   { immediate: true },
@@ -224,7 +231,7 @@ const ctxActions = computed(() => {
         :placeholder="t('ci.filterPlaceholder')"
         spellcheck="false"
       />
-      <div v-if="ciStore.error" class="panel-error-strip selectable">{{ ciStore.error }}</div>
+      <ListErrorStrip v-if="ciStore.error" :error="ciStore.error" :shown-since="ciStore.shownSince" />
       <div v-if="emptyMessage" class="empty">{{ emptyMessage }}</div>
       <template v-for="row in rows" :key="row.key">
         <div

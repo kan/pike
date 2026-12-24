@@ -79,6 +79,7 @@ mod pty;
 mod remote_image;
 pub mod run;
 mod search;
+mod service_cli;
 mod settings_gist;
 mod settings_sync;
 mod shell_probe;

@@ -1,12 +1,14 @@
 //! 同じ形で何度も書かれていたキャッシュに名前を付ける（#315）。
 //!
-//! 2 つある。**どちらも「キーごとに覚え、同じ問いを 2 回払わない」**という同じ目的だが、
-//! 何をもって古いとみなすかが違う。
+//! 3 つある。**どれも「同じ問いを 2 回払わない」**という同じ目的だが、何をもって古いと
+//! みなすかが違う。
 //!
 //! - [`MtimeCache`] … **ファイルを読んだ結果**。mtime が同じなら読み直さない。終わった
 //!   セッションのログのように、もう変わらないファイルを何度も読む経路のためのもの
 //! - [`ProbeRegistry`] … **外部プロセスに聞いた結果**。古さの判定（TTL・入力の更新時刻）は
 //!   消費者が持ち、ここが持つのは**キーごとの入れ物と 2 つのロック**だけ
+//! - [`InFlight`] … **走っている最中の呼び出し**。答えは覚えず、同時に来た同じ問いだけを
+//!   1 本にする（#795。消費者は `service_cli`）
 //!
 //! ## なぜ ProbeRegistry がロックを 2 つ持つか
 //!
@@ -49,7 +51,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime};
 
 /// 溢れたエントリの捨て方。**消費者ごとに本当に違う**ので選ばせる。
@@ -210,6 +212,46 @@ impl<K: Eq + Hash, V: Default> Default for ProbeRegistry<K, V> {
     }
 }
 
+/// **走っているあいだだけ**、同じキーの呼び出しを 1 本に合流させる（#795）。
+///
+/// [`ProbeRegistry`] と違って答えを覚えない。終わったら表から外すので、次の呼び出しは
+/// もう一度走る。
+pub struct InFlight<K, V> {
+    entries: Mutex<HashMap<K, Arc<OnceLock<V>>>>,
+}
+
+impl<K: Eq + Hash + Clone, V: Clone> InFlight<K, V> {
+    pub fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<K, Arc<OnceLock<V>>>> {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 同じキーの `f` が走っていればその結果を待ち、無ければ自分で走らせる。**表のロックは
+    /// `f` のあいだ握らない**ので、違うキーは待たない。`f` が panic したときは、待っていた者が
+    /// 代わりに自分の `f` を走らせる（`OnceLock` は毒されない）。
+    pub fn run(&self, key: K, f: impl FnOnce() -> V) -> V {
+        let cell = self.lock().entry(key.clone()).or_default().clone();
+        let value = cell.get_or_init(f).clone();
+        let mut map = self.lock();
+        // 切り離されたあとに別の呼び出しが入れた、新しい入れ物は外さない。
+        if map.get(&key).is_some_and(|c| Arc::ptr_eq(c, &cell)) {
+            map.remove(&key);
+        }
+        value
+    }
+
+    /// 当てはまるキーの実行中の呼び出しに、これ以降の呼び出しを合流させない。すでに待っている
+    /// 者は元の結果を受け取る。
+    pub fn detach(&self, matches: impl Fn(&K) -> bool) {
+        self.lock().retain(|k, _| !matches(k));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +336,57 @@ mod tests {
         assert!(c.try_probing().is_some());
         // 同じキーの 2 人目は待つ側になる。
         assert!(b.try_probing().is_none());
+    }
+
+    /// 走っているあいだに来た同じキーは合流し、終わったあとの呼び出しはもう一度走る。
+    #[test]
+    fn joins_a_running_call_and_forgets_it_afterwards() {
+        let flights = InFlight::<&str, usize>::new();
+        let runs = AtomicUsize::new(0);
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (finish_tx, finish_rx) = std::sync::mpsc::channel::<()>();
+        let (flights, runs) = (&flights, &runs);
+        std::thread::scope(|s| {
+            let first = s.spawn(move || {
+                flights.run("list", || {
+                    started_tx.send(()).unwrap();
+                    finish_rx.recv().unwrap();
+                    runs.fetch_add(1, Ordering::SeqCst) + 1
+                })
+            });
+            started_rx.recv().unwrap();
+            let cell = flights.lock().get("list").unwrap().clone();
+            let second =
+                s.spawn(|| flights.run("list", || runs.fetch_add(1, Ordering::SeqCst) + 1));
+            // 2 人目が同じ入れ物を掴むまで待ってから、1 人目を終わらせる（表・1 人目・ここ・2 人目）。
+            while Arc::strong_count(&cell) < 4 {
+                std::thread::yield_now();
+            }
+            // 違うキーは待たない。
+            assert_eq!(flights.run("other", || 9), 9);
+            finish_tx.send(()).unwrap();
+            assert_eq!(first.join().unwrap(), 1);
+            assert_eq!(second.join().unwrap(), 1);
+        });
+        assert!(flights.lock().is_empty());
+        assert_eq!(
+            flights.run("list", || runs.fetch_add(1, Ordering::SeqCst) + 1),
+            2
+        );
+    }
+
+    /// 切り離したあとの呼び出しは合流せず、先に走っていたほうが終わっても新しい入れ物は残る。
+    #[test]
+    fn detached_calls_are_not_joined() {
+        let flights = InFlight::<&str, u32>::new();
+        let old = flights.run("list", || {
+            flights.detach(|k| *k == "list");
+            let fresh = flights.run("list", || 2);
+            assert_eq!(fresh, 2);
+            flights.lock().insert("list", Arc::new(OnceLock::from(3)));
+            1
+        });
+        assert_eq!(old, 1);
+        assert!(flights.lock().contains_key("list"));
     }
 }

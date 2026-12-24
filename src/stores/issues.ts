@@ -5,6 +5,15 @@ import { t } from '../i18n'
 import { parseForge } from '../lib/forge'
 import { hasHiddenLabel, hiddenLabelSet } from '../lib/issueLabels'
 import { buildIssueTree, issueParentNumbers } from '../lib/issueTree'
+import {
+  createListCache,
+  emptyRemoteList,
+  fetchInto,
+  invalidateList,
+  needsFetch,
+  projectListKey,
+  staleSince,
+} from '../lib/listCache'
 import { fuzzyMatch } from '../lib/paths'
 import { loadJson, saveJson } from '../lib/storage'
 import { issuesAct, issuesCliAvailable, issuesList } from '../lib/tauri'
@@ -43,23 +52,15 @@ const SHOW_HIDDEN_KEY = 'pike:issues-show-hidden'
 
 export type IssueView = 'tree' | 'flat'
 
+/** 残してある一覧を、パネルを見せるときに裏で取り直すまでの時間（#795）。 */
+const MAX_AGE_MS = 5 * 60_000
+
 /**
- * 種類ごとの一覧（#413）。**取得の状態も種類ごとに持つ**: 1 本の `loading` / `seq` を共有すると、
+ * 一覧を残す鍵（#795）。**取得の状態も種類ごとに持つ**（#413）: 1 本の `loading` / `seq` を共有すると、
  * issue の取得中に PR へ切り替えたとき、PR の `ensureLoaded` が「取得中だから」で弾かれたうえ、
  * 飛んでいた issue の応答が後から来ても PR を取りに行く者が居ない。
  */
-interface KindList {
-  items: IssueSummary[]
-  error: string | null
-  loading: boolean
-  /** 1 度でも一覧を取ったか。時刻は誰も読まないので真偽値で足りる。 */
-  loaded: boolean
-  seq: number
-}
-
-function emptyList(): KindList {
-  return { items: [], error: null, loading: false, loaded: false, seq: 0 }
-}
+const listKey = (project: { id: string; root: string }, kind: IssueKind) => projectListKey(project, kind)
 
 /**
  * GitHub issue の簡易表示（#278）。
@@ -67,17 +68,22 @@ function emptyList(): KindList {
  * **出す条件は 2 つとも満たすとき**（`visible`）: origin が GitHub で、かつプロジェクトの
  * シェルに `gh` がある。片方だけで出すと、押しても必ず失敗するアイコンが並ぶ。
  *
- * **取得は最初にパネルを開いたときと、更新ボタンのときだけ**（`diagnostics` と同じ判断で、
- * 外部プロセスの起動を定期実行に混ぜない）。開き直しでは取り直さない（`loaded`）。
+ * **取得はパネルを見せたとき（未取得か、`MAX_AGE_MS` を過ぎた一覧だけ）と、更新ボタンのときだけ**
+ * （`diagnostics` と同じ判断で、外部プロセスの起動を定期実行に混ぜない）。
  */
 export const useIssuesStore = defineStore('issues', () => {
   const kind = ref<IssueKind>(loadJson<IssueKind>(KIND_KEY, 'issue') === 'pr' ? 'pr' : 'issue')
-  const lists = reactive<Record<IssueKind, KindList>>({ issue: emptyList(), pr: emptyList() })
-  /** 今の種類の一覧。パネルもヘッダも、読むのはこちらだけ。 */
-  const current = computed(() => lists[kind.value])
-  const issues = computed(() => current.value.items)
-  const error = computed(() => current.value.error)
-  const loading = computed(() => current.value.loading)
+  const lists = createListCache(() => emptyRemoteList<IssueSummary>())
+  /** 今のプロジェクトの、今の種類の一覧。パネルもヘッダも、読むのはこちらだけ。 */
+  const current = computed(() => {
+    const project = useProjectStore().currentProject
+    return project ? lists.peek(listKey(project, kind.value)) : null
+  })
+  const issues = computed(() => current.value?.items ?? [])
+  const error = computed(() => current.value?.error ?? null)
+  const loading = computed(() => current.value?.loading ?? false)
+  /** 取得に失敗して前の一覧を出しているとき、それを取った時刻（epoch ms）。 */
+  const shownSince = computed(() => staleSince(current.value))
   /**
    * マージやクローズ（#450）を実行している最中のプロジェクト。立てて下ろすのは `act` だけ。
    * **プロジェクトごとに持つ**: `gh pr merge` は長いと 1 分かかるので、ウィンドウに 1 つだと、
@@ -101,8 +107,7 @@ export const useIssuesStore = defineStore('issues', () => {
 
   /**
    * 畳んである親の番号。**永続化しない**: issue の番号は増え続けるので覚えると死んだ番号が
-   * 溜まるうえ、一覧は開くたびに取り直す。全展開 / 全畳みのボタンが 1 回で戻せるので、
-   * 覚えておく価値がそのコストに見合わない（`tasks` の折り畳みはファイル名がキーで、
+   * 溜まる。全展開 / 全畳みのボタンが 1 回で戻せるので、覚えておく価値がそのコストに見合わない（`tasks` の折り畳みはファイル名がキーで、
    * 数も増えないので覚えている）。
    */
   const collapsed = ref<Set<number>>(new Set())
@@ -262,7 +267,7 @@ export const useIssuesStore = defineStore('issues', () => {
     saveJson(SHOW_HIDDEN_KEY, showHidden.value)
   }
 
-  /** 取得はパネルの watcher（`ensureLoaded`）に任せる。種類ごとに 1 回だけ取る。 */
+  /** 取得はパネルの watcher（`ensureLoaded`）に任せる。 */
   function setKind(next: IssueKind) {
     kind.value = next
     saveJson(KIND_KEY, next)
@@ -289,10 +294,10 @@ export const useIssuesStore = defineStore('issues', () => {
   }
 
   /**
-   * 取得の本体。**`loading` の持ち主はここ 1 本**（規約は「seq を進めた者が持つ。例外は
-   * `clear()` で、そこが『この取得にはもう後継が要る』と決める側」）。以前は立てるのと
-   * 下ろすのが 4 つの関数に散っていて、経路ごとに「なぜここで下ろす／下ろさない」の
-   * コメントが要った。
+   * 取得の本体（`loading` と、古い応答の扱いは `fetchInto`）。
+   *
+   * **応答は、取りに行ったプロジェクトの一覧へ入れる**（#795）。待っているあいだに別の
+   * プロジェクトへ切り替えても捨てない。戻ったときにすぐ出せる。
    *
    * `redetect` は更新ボタンから。**`gh` が見つかっていないときだけ検出し直す**: ここが
    * 再検出の唯一の入口なので、一時的な失敗（WSL の冷えた起動など）で「無い」に落ちた環境でも
@@ -300,38 +305,22 @@ export const useIssuesStore = defineStore('issues', () => {
    * 起こすだけになる。
    */
   async function load(redetect: boolean, k: IssueKind = kind.value): Promise<void> {
-    // 種類は呼んだ時点で固定する（取得中に切り替えても、応答は取りに行った側へ入る）。
-    const list = lists[k]
-    const mySeq = ++list.seq
-    list.loading = true
-    try {
+    // プロジェクト・root・種類は呼んだ時点で固定する（応答は取りに行った側へ入る）。
+    const projectStore = useProjectStore()
+    const project = projectStore.currentProject
+    if (!project) return
+    const { id, shell } = project
+    const root = projectStore.activeRoot
+    await fetchInto(lists.take(listKey(project, k)), async (isCurrent) => {
       if (redetect && !ghAvailable.value) await detect(true)
-      if (mySeq !== list.seq) return
       // 条件を満たさないなら `gh issue list` は走らせない: GitHub でないリポジトリで
-      // 叩いても、読めないエラー文が出るだけで誰の役にも立たない。
-      const projectStore = useProjectStore()
-      const project = projectStore.currentProject
+      // 叩いても、読めないエラー文が出るだけで誰の役にも立たない。検出を待つあいだに
+      // 切り替えられたときもやめる（`forge` と `visible` は今のプロジェクトの答えなので）。
       const f = forge.value
-      if (!project || !f || !visible.value) {
-        list.items = []
-        list.error = null
-        return
-      }
-      const result = await issuesList(f, project.shell, projectStore.activeRoot, LIMIT, k)
-      if (mySeq !== list.seq) return
-      list.items = result.issues
-      list.error = result.error
-      list.loaded = true
-    } catch (e) {
-      if (mySeq !== list.seq) return
-      list.items = []
-      list.error = String(e)
-      list.loaded = true
-    } finally {
-      // **古くなった取得は下ろさない。** 下ろすと、切り替え後に走り始めた取得の最中に
-      // スピナーが消える。立てたままになる心配は無い（`clear()` が自分で下ろす）。
-      if (mySeq === list.seq) list.loading = false
-    }
+      if (!isCurrent() || projectStore.currentProject?.id !== id || !f || !visible.value) return null
+      const result = await issuesList(f, shell, root, LIMIT, k)
+      return { items: result.issues, error: result.error }
+    })
   }
 
   /**
@@ -352,10 +341,9 @@ export const useIssuesStore = defineStore('issues', () => {
     await load(true)
   }
 
-  /** パネルを開いたときの取得。今の種類をまだ 1 回も取っていないときだけ走る（再検出は挟まない）。 */
+  /** パネルを見せるときの取得。残してある一覧が使えるなら走らない（`needsFetch`。再検出は挟まない）。 */
   async function ensureLoaded(): Promise<void> {
-    if (current.value.loaded || loading.value) return
-    await load(false)
+    if (needsFetch(current.value, MAX_AGE_MS)) await load(false)
   }
 
   /**
@@ -372,7 +360,8 @@ export const useIssuesStore = defineStore('issues', () => {
    *   済んだ行が残ると、もう一度押せてしまう
    * - **`gh` まで進んだら、失敗しても取り直す**（断られる理由の多くは一覧が古いこと）。
    *   **種類は名指しする**: 確認のあいだにタブを切り替えられると、今の種類を取り直しても
-   *   操作した側は古いまま残る。別のプロジェクトへ移っていたら何もしない（`clear()` が捨てている）
+   *   操作した側は古いまま残る。別のプロジェクトへ移っていたら、古い印だけを付けて取り直しは
+   *   戻ってきたときに任せる（裏のプロジェクトのために `gh` を起こさない）
    */
   async function act(
     k: IssueKind,
@@ -385,7 +374,7 @@ export const useIssuesStore = defineStore('issues', () => {
     if (!project || !f || actingIn.has(project.id)) return 'cancelled'
     const { id, shell } = project
     const root = projectStore.activeRoot
-    const stillHere = () => projectStore.currentProject?.id === id
+    const list = lists.take(listKey(project, k))
     let attempted = false
     actingIn.add(id)
     try {
@@ -393,24 +382,22 @@ export const useIssuesStore = defineStore('issues', () => {
       if (!action) return 'cancelled'
       attempted = true
       await issuesAct(f, shell, root, item.url, action)
-      if (stillHere()) lists[k].items = lists[k].items.filter((i) => i.number !== item.number)
+      list.items = list.items.filter((i) => i.number !== item.number)
       return 'done'
     } catch (e) {
       await infoDialog(t('issues.actionFailed', { error: String(e) }))
       return 'failed'
     } finally {
       actingIn.delete(id)
-      if (attempted && stillHere()) void load(false, k)
+      if (attempted) {
+        invalidateList(list)
+        if (projectStore.currentProject?.id === id) void load(false, k)
+      }
     }
   }
 
+  /** プロジェクトを切り替えるときに、見せ方だけを戻す。**一覧は捨てない**（#795）。 */
   function clear() {
-    for (const list of Object.values(lists)) {
-      // **seq を進めてから下ろす。** 取得中に切り替えると、飛んでいる `gh` の応答は seq で
-      // 捨てられるぶん `loading` を下ろす者が居なくなり、次のプロジェクトの `ensureLoaded` が
-      // 「取得中だから」で弾かれて空のまま座る（手で更新するまで直らない）。
-      Object.assign(list, emptyList(), { seq: list.seq + 1 })
-    }
     filter.value = ''
     collapsed.value = new Set()
     // `gh` の有無はシェルの性質なので、`detect` の watcher に任せて落とさない。
@@ -435,6 +422,7 @@ export const useIssuesStore = defineStore('issues', () => {
   return {
     issues,
     error,
+    shownSince,
     loading,
     acting,
     busy,

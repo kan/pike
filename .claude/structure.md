@@ -67,7 +67,8 @@ pike/
 │       ├── portable.rs        # ポータブル版の判定・データの置き場・identifier・パスの相対化（#451）
 │       ├── favicon.rs         # ブラウザのタブに出すサイトのアイコンの取得（#400）
 │       ├── remote_image.rs    # 承認済みホストの画像取得（Markdown プレビュー、#239）
-│       ├── cache.rs           # mtime キャッシュと、キーごとの probe レジストリ（#315）
+│       ├── cache.rs           # mtime キャッシュと、キーごとの probe レジストリ（#315）と、実行中の呼び出しの合流（#795）
+│       ├── service_cli.rs     # issue / CI の CLI を走らせる入口（読み取りは時間切れのやり直しと実行中の取得の共有、#795）
 │       ├── shell_probe.rs     # シェルに PATH と環境変数を 1 回で聞く共有部（#275）
 │       ├── ssh_agent.rs       # 鍵を ssh-agent に預ける（#386。パスフレーズは子の stdin 経由）
 │       ├── settings_sync.rs   # 設定・プロジェクト一覧の同期ファイル読み書き（#164）
@@ -169,6 +170,7 @@ pike/
 │   │   ├── CreateWorktreeDialog.vue # worktree の作成ダイアログ（名前・ベースブランチ・作成先、#478）
 │   │   ├── DbConnectDialog.vue # DB ビューワの接続のダイアログ（接続のフォームはここ 1 つ、#632）
 │   │   ├── WatcherNotice.vue    # ファイル監視の知らせの帯（ツリーと設定画面で共有、#385）
+│   │   ├── ListErrorStrip.vue   # 一覧の取得の失敗と、残している一覧の時刻（issue と CI のパネルで共有、#795）
 │   │   ├── ToolNotice.vue       # 足りないツールの帯の見た目（ファイル監視と ripgrep で共有）
 │   │   ├── layout/
 │   │   │   ├── ProjectSelect.vue # プロジェクトの表示と切替（サイドバー上部 / タブバー左、#298）
@@ -332,6 +334,7 @@ pike/
 │   │   ├── liveSessionIcons.ts # 動いているセッションの状態のアイコン（#625。パネルと詳細のタブで共有）
 │   │   ├── agentIcons.ts      # エージェント → アイコン（#633。`shellIcons.ts` と同じ形）
 │   │   ├── brandIcons.ts      # 各社のロゴ（Simple Icons の CC0 のものから path を写した）と Windows の四角（#633）
+│   │   ├── listCache.ts      # 外部の CLI で取る一覧を鍵ごとに残す入れ物（issue と CI のストアで共有、#795）
 │   │   ├── issueTree.ts      # issue の親子を `parent` だけで組んで平らに落とす（#278）
 │   │   ├── issueLabels.ts    # issue パネルで隠すラベルの検証と判定（#531。設定画面の欄は SettingTagList.vue）
 │   │   ├── issueRefs.ts      # 本文の `#123` を別 issue タブへのリンクにする（marked 拡張、#278。エディタのプレビューも使う、#482）
