@@ -1485,6 +1485,14 @@ export default {
   'liveSessions.menuCopyId': 'セッション ID をコピー',
   'liveSessions.menuCopyResume': '再開コマンドをコピー',
   'liveSessions.menuCopyCwd': 'ディレクトリのパスをコピー',
+  'liveSessions.menuStop': 'セッションを終了',
+  'liveSessions.confirmStop':
+    '「{name}」を終了しますか？\n\n作業の途中なら中断されます。会話の記録は残るので、あとから再開できます。',
+  'liveSessions.confirmStopTab':
+    'ターミナルのタブ「{tab}」を閉じて、「{name}」を終了しますか？\n\n作業の途中なら中断されます。会話の記録は残るので、あとから再開できます。',
+  'liveSessions.stopping': '「{name}」を終了しています…',
+  'liveSessions.stopped': '「{name}」を終了しました',
+  'liveSessions.stopFailed': '「{name}」を終了できませんでした: {error}',
   'liveSessions.confirmResume':
     '「{name}」は Pike のターミナル以外で動いています。このプロジェクトに新しいターミナルを開き、{agent} でこのセッションを再開しますか？\n\n元のプロセスは止まらないので、同じ会話を 2 か所で開くことになります。',
   'liveSessions.confirmResumeRecent':

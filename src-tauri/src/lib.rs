@@ -2292,6 +2292,7 @@ pub fn run() {
             agent_sessions::agent_sessions,
             agent_live::agent_live_sessions,
             agent_live::agent_live_session_resume_dir,
+            agent_live::agent_live_session_stop,
         ]))
         .build(context)
         // ログはまだ開いていない。`expect` で panic すると、インストール版では何も残らずに

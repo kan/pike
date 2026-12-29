@@ -1491,6 +1491,14 @@ export default {
   'liveSessions.menuCopyId': 'Copy session ID',
   'liveSessions.menuCopyResume': 'Copy resume command',
   'liveSessions.menuCopyCwd': 'Copy directory path',
+  'liveSessions.menuStop': 'End session',
+  'liveSessions.confirmStop':
+    'End "{name}"?\n\nAny work in progress is interrupted. The conversation is kept, so you can resume it later.',
+  'liveSessions.confirmStopTab':
+    'Close the terminal tab "{tab}" and end "{name}"?\n\nAny work in progress is interrupted. The conversation is kept, so you can resume it later.',
+  'liveSessions.stopping': 'Ending "{name}"…',
+  'liveSessions.stopped': 'Ended "{name}"',
+  'liveSessions.stopFailed': 'Could not end "{name}": {error}',
   'liveSessions.confirmResume':
     '"{name}" is running outside Pike\'s terminals. Open a new terminal in this project and resume the session there with {agent}?\n\nThe original process keeps running, so the same conversation will be open in two places.',
   'liveSessions.confirmResumeRecent':

@@ -1824,6 +1824,19 @@ export async function agentLiveSessionResumeDir(
   return invoke<string | null>('agent_live_session_resume_dir', { shell, configDir, cwd, sessionId })
 }
 
+/**
+ * 裏で動いている Claude のセッションを止める（#816。`claude stop`）。会話の記録は残る。
+ * 引数は一覧（`LiveSessionList`）とその行の値。
+ */
+export async function agentLiveSessionStop(
+  shell: ShellType,
+  configDir: string,
+  configOverride: string | null,
+  attachId: string,
+): Promise<void> {
+  return invoke('agent_live_session_stop', { shell, configDir, configOverride, attachId })
+}
+
 // Claude Code からのアカウントの申告（#299）。正本は Rust の `src-tauri/src/agent_hook.rs`。
 
 /** このプロジェクトについて最後に申告された設定ディレクトリ（無ければ null）。 */

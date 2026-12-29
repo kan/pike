@@ -38,13 +38,21 @@
 
 use super::{encode_project_path, sessions};
 use crate::agent_live::{LiveSession, LiveStatus};
-use crate::types::{ShellConfig, validate_slug};
+use crate::types::{
+    LOGIN_PROBE_TIMEOUT, ShellConfig, bash_quote, first_line, marker_values, validate_slug,
+};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+/// Windows で `claude stop` を待つ長さ（POSIX は `LOGIN_PROBE_TIMEOUT`）。
+const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `claude stop` の結果の行の目印（`marker_values`）。
+const STOP_MARKER: &str = "__pike_stop__";
 
 /// `sessions/<pid>.json` の 1 件。Claude Code の版によって欠ける欄があるので、要るもの以外は
 /// どれも省略可能にしてある（古い版は `status` を持たない）。
@@ -124,6 +132,74 @@ pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
             })
         })
         .collect()
+}
+
+/// 裏で動いているセッションを `claude stop` で止める（#816）。**`claude rm` は使わない**
+/// （セッションの worktree も消す）。
+///
+/// 走らせる場所はセッションの `cwd` にしない（消えていることがある）。
+///
+/// **POSIX は対話ログインシェルで走らせる**（[`posix_stop_script`]）。`claude` を nvm や mise で
+/// 入れていると PATH は rc の中にしか無く、一覧に並んで attach もできるのに終了だけできない。
+pub(crate) fn stop(
+    shell: &ShellConfig,
+    config_dir: &str,
+    config_override: Option<&str>,
+    attach_id: &str,
+) -> Result<(), String> {
+    let line = stop_line(attach_id)?;
+    if shell.is_posix() {
+        let out = shell
+            .run_login_script(
+                &posix_stop_script(&line, config_override),
+                LOGIN_PROBE_TIMEOUT,
+            )
+            .ok_or("claude stop did not finish")?;
+        return parse_stop_output(&out);
+    }
+    let env = super::rate::config_env(shell, config_override);
+    let (code, stdout, stderr) = shell.run_shell_line_env(config_dir, &env, &line, STOP_TIMEOUT)?;
+    if code == 0 {
+        return Ok(());
+    }
+    Err(first_line(&stderr)
+        .or_else(|| first_line(&stdout))
+        .unwrap_or_else(|| format!("claude stop exited with code {code}")))
+}
+
+/// `CLAUDE_CONFIG_DIR` は rc のあとで決め直す（上書きが無ければ消す）。rc や Pike のプロセスから
+/// 継いだ値が残ると、別のアカウントで id を探す。`command` は、利用者が `claude` という関数や alias で
+/// 包んでいるときに、引数を足されて `stop` がプロンプトとして読まれるのを避ける。
+fn posix_stop_script(line: &str, config_override: Option<&str>) -> String {
+    let config = match config_override {
+        Some(dir) => format!("export CLAUDE_CONFIG_DIR={}", bash_quote(dir)),
+        None => "unset CLAUDE_CONFIG_DIR".to_owned(),
+    };
+    format!(
+        "{config}\ncd /\nout=$(command {line} 2>&1)\ncode=$?\n\
+         printf '\\n{STOP_MARKER}\\t%s %s\\n' \"$code\" \"$(printf '%s' \"$out\" | head -n 1)\""
+    )
+}
+
+/// 終了コードと、出力の 1 行目（[`posix_stop_script`]）。
+fn parse_stop_output(stdout: &str) -> Result<(), String> {
+    let found = marker_values(stdout, STOP_MARKER);
+    let value = found.first().ok_or("claude stop did not report a result")?;
+    let (code, message) = value.split_once(' ').unwrap_or((value, ""));
+    match (code, message.trim()) {
+        ("0", _) => Ok(()),
+        (code, "") => Err(format!("claude stop exited with code {code}")),
+        (_, message) => Err(message.to_owned()),
+    }
+}
+
+/// シェルの行に埋めるので形を確かめる。先頭の `-` も断る（オプションとして読まれる）。
+fn stop_line(attach_id: &str) -> Result<String, String> {
+    validate_slug(attach_id, "job id")?;
+    if attach_id.starts_with('-') {
+        return Err("job id must not start with '-'".to_owned());
+    }
+    Ok(format!("claude stop {attach_id}"))
 }
 
 /// `sessions/<pid>.json` のうち、今も同じプロセスが動いているもの。**このディレクトリを読む
@@ -444,6 +520,43 @@ mod tests {
         assert_eq!(status_of("shell"), LiveStatus::Busy);
         assert_eq!(status_of("idle"), LiveStatus::Idle);
         assert_eq!(status_of("something-new"), LiveStatus::Idle);
+    }
+
+    #[test]
+    fn builds_the_stop_line_only_from_a_plain_id() {
+        assert_eq!(
+            super::stop_line("cf59098d").as_deref(),
+            Ok("claude stop cf59098d")
+        );
+        for bad in ["", "--all", "a b", "a;b", "a&b"] {
+            assert!(super::stop_line(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn stop_script_pins_the_account_and_bypasses_wrappers() {
+        let line = "claude stop cf59098d";
+        let default = super::posix_stop_script(line, None);
+        assert!(default.starts_with("unset CLAUDE_CONFIG_DIR\n"));
+        assert!(default.contains("$(command claude stop cf59098d 2>&1)"));
+        let other = super::posix_stop_script(line, Some("/home/me/my work"));
+        assert!(other.starts_with("export CLAUDE_CONFIG_DIR='/home/me/my work'\n"));
+    }
+
+    #[test]
+    fn reads_the_stop_result_past_an_rc_banner() {
+        let parse = super::parse_stop_output;
+        assert_eq!(parse("banner\n__pike_stop__\t0 stopped\n"), Ok(()));
+        assert_eq!(parse("__pike_stop__\t0 \n"), Ok(()));
+        assert_eq!(
+            parse("__pike_stop__\t127 bash: claude: command not found\n"),
+            Err("bash: claude: command not found".to_owned())
+        );
+        assert_eq!(
+            parse("__pike_stop__\t1 \n"),
+            Err("claude stop exited with code 1".to_owned())
+        );
+        assert!(parse("banner only\n").is_err());
     }
 
     /// つなげるのはバックグラウンドのセッションだけで、id はシェルの行に置ける形に限る。
