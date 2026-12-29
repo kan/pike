@@ -133,12 +133,21 @@ pub fn extract_from_pty(args: &[String]) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// `--from-job=<id>`（`pike` を叩いたバックグラウンドのセッション。`pty::calling_job`）を取り出す
+/// （#809）。**そのとき `--from-pty` は起動元のターミナルを指す**ので、先にこちらを引く
+/// （`pty::attached_terminal`）。
+pub fn extract_from_job(args: &[String]) -> Option<String> {
+    args.iter()
+        .find_map(|a| a.strip_prefix("--from-job=").map(|s| s.to_owned()))
+        .filter(|s| !s.is_empty())
+}
+
 /// Pike 自身が転送のときに足す引数か（利用者が打つものではない）。`parse_args` と
 /// `wait.rs` の「中身のある引数があるか」が同じ一覧を読む。**フラグを足したらここに足す**:
 /// 漏れると、`parse_args` ではフラグがファイル名として開かれ、`wait.rs` では引数なしの
 /// `pike` が転送される。
 pub fn is_internal_flag(arg: &str) -> bool {
-    ["--wait-id=", "--from-window=", "--from-pty="]
+    ["--wait-id=", "--from-window=", "--from-pty=", "--from-job="]
         .iter()
         .any(|prefix| arg.starts_with(prefix))
 }
@@ -713,6 +722,7 @@ mod tests {
             "file.rs".to_owned(),
             "--from-window=project-abc".to_owned(),
             "--from-pty=0b0f4a52-5b3a-4c53-9d0f-1f2e3d4c5b6a".to_owned(),
+            "--from-job=e93b781e".to_owned(),
         ];
         // ファイル引数として読まれない（読まれると 2 つ目のファイルになる）。
         let f = expect_single_file(parse_args(&args, "C:\\project"));
@@ -721,6 +731,8 @@ mod tests {
             extract_from_pty(&args),
             Some("0b0f4a52-5b3a-4c53-9d0f-1f2e3d4c5b6a".to_owned())
         );
+
+        assert_eq!(extract_from_job(&args), Some("e93b781e".to_owned()));
 
         let empty = vec!["pike.exe".to_owned(), "--from-pty=".to_owned()];
         assert_eq!(extract_from_pty(&empty), None);

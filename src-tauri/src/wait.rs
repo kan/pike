@@ -209,6 +209,10 @@ pub fn try_forward_pty_origin_and_exit() {
     {
         augmented.push(format!("--from-pty={pty_id}"));
     }
+    // バックグラウンドのセッションからなら、その id も添える（#809。`pty::calling_job`）。
+    if let Some(job) = crate::pty::calling_job() {
+        augmented.push(format!("--from-job={job}"));
+    }
 
     let cwd = std::env::current_dir()
         .unwrap_or_default()

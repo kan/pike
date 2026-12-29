@@ -20,6 +20,7 @@ paths:
   - "src/types/liveSession.ts"
   - "src/components/panels/AgentSessionsPanel.vue"
   - "src/components/LiveSessionMenu.vue"
+  - "src/components/LiveManageButton.vue"
   - "src/components/tabs/AgentSessionsTab.vue"
 ---
 
@@ -83,7 +84,7 @@ paths:
 サイドバーのセッションのパネル（簡易）と、そこから開く詳細のタブ。**判断の正本は 3 つのモジュール
 doc**（`agent_live.rs` ＝どの環境とアカウントを読むか、`claude_usage/live.rs` ＝ Claude の出所・
 生存の照合・題、`codex_usage/live.rs` ＝ Codex の状態の推し方）と `stores/liveSessions.ts` の `jump` の
-doc（飛び先の 3 段）。ここには規範だけ置く。
+doc（飛び先の 4 段）。ここには規範だけ置く。
 
 - **一覧はアカウント（エージェント × 環境 × 設定ディレクトリ）ごとの配列で返る**（#633。
   `agent_live_sessions` → `LiveSessionList[]`）。**今のプロジェクトのアカウントだけは空でも返す。ほかは
@@ -233,7 +234,21 @@ doc（飛び先の 3 段）。ここには規範だけ置く。
     `sessions/` の `read_dir` と小さな JSON、生存の照合で、Codex は日付ディレクトリ 3 つの `read_dir` と
     stat（中身は mtime で覚える）。ふつうはプロセスを起こさない。候補のアカウントは 60 秒覚えるので、
     ホームの `read_dir` と `.claude.json` の読みは毎回は払わない
-- **飛び先はタブ → 登録済みのプロジェクト → ディレクトリの順**（`jump`）。`cwd` を含むプロジェクトが
+- **裏で動いているセッション（`claude --bg`。記録の `kind` が `bg`）は、行を押したら今のプロジェクトのまま
+  `claude attach` のタブを開く**（#809。利用者の判断。`openAttached`）。同じプロセスにつながるので確認を出さず、
+  `--resume` もしない。プロジェクトへ移るのは右クリックの `goToOwner`
+  - **渡す id は `LiveSession.attachId`（記録の `jobId`）で、セッション id ではない。** タブは `TerminalTab.attachId` に
+    持ち、行とは環境と `attachId` で突き合わせる（`tabByAttach`）。`agentRun` / `agentSession` では引かない
+    （セッション id は `/clear` で変わり、起動元のタブが同じ会話の id を持ったまま残る）
+  - **attach のタブは、閉じるときも Pike を終えるときも確認せず（`isProbeableTerminal` と Rust の `busy_count`）、セッションに保存しない（`snapshotSession`）。**
+    端末を閉じてもセッションは止まらない
+  - **2 枚目をつながない。** 知らせの宛先は id から引くので、2 枚あるとどちらに届くか決まらない。別のウィンドウの
+    ぶんはフロントから見えないので、つなぐ前に Rust へ聞く（`revealAttachedTerminal`）
+  - 行と起動のコマンドは表（`AgentDef.attach` / `manage`）が持つ。`manage`（`claude agents`）のボタンは
+    `LiveManageButton.vue` をパネルと詳細のタブが共有し、検出できた環境でだけ出す。**管理の画面は流し込みの
+    相手に数えない**（`useTerminalInject.ts` の `launchedAgent`）
+  - 裏のセッションからの知らせと `pike run` の宛先は `agent-hook.md`
+- **飛び先はタブ → 裏のセッションなら attach → 登録済みのプロジェクト → ディレクトリの順**（`jump`）。`cwd` を含むプロジェクトが
   無ければ **git の main worktree から引き直す**（利用者の判断。リポジトリの外の worktree で動く
   セッションを元のプロジェクトへ寄せる）。どれにも当たらなければ `openDirectory`（登録するかは設定）
   - **別のウィンドウのタブは、そのウィンドウ自身に選ばせる**（`REVEAL_EVENT` を全ウィンドウへ送り、

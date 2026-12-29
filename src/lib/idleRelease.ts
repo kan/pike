@@ -48,7 +48,8 @@ function canRelease(tabs: Tab[], input: IdleReleaseInput): boolean {
       return false
     }
     if (isUnsavedEditor(tab)) return false
-    if (tab.kind === 'terminal' && tab.exitCode == null) {
+    // 裏のセッションにつないだタブ（`attachId`）は、閉じても失うものが無い（`isProbeableTerminal` の doc）。
+    if (tab.kind === 'terminal' && tab.exitCode == null && !tab.attachId) {
       // pty の id がまだ無い＝起動の途中。何が動き出すか分からないので外さない。
       if (!tab.ptyId) return false
       if (input.ptyStates.get(tab.ptyId) !== 'idle') return false

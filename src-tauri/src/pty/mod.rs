@@ -24,6 +24,9 @@ pub struct PtySession {
     /// 変換の理由は `pty_get_cwd` の doc。
     msys: bool,
     window_label: String,
+    /// `claude attach` で画面をつないでいるバックグラウンドのセッション（#809。
+    /// `attached_terminal`）。
+    attach_id: Option<String>,
     /// タブを閉じる前に「シェル以外が動いているか」を調べる手段 (#178)
     busy: BusyProbe,
     /// 出力を送らずに預かっているあいだの置き場（#469。`Held` の doc）。
@@ -171,6 +174,7 @@ struct SpawnSpec {
     /// Git Bash か（#373。`PtySession::msys` の理由はそちら）。
     msys: bool,
     window_label: String,
+    attach_id: Option<String>,
 }
 
 fn spawn_pty_with_command(
@@ -187,6 +191,7 @@ fn spawn_pty_with_command(
         cwd,
         msys,
         window_label,
+        attach_id,
     } = spec;
     // id は呼び出し側が決める（`pty_spawn` はフロントから受ける）。使用中の id で起こすと、
     // 下の `insert` が動いているセッションを落とす。
@@ -234,6 +239,7 @@ fn spawn_pty_with_command(
                 cwd: Arc::clone(&shared_cwd),
                 msys,
                 window_label,
+                attach_id,
                 busy,
                 hold: Arc::clone(&hold),
                 exited: Arc::clone(&exit_emitted),
@@ -322,6 +328,24 @@ fn spawn_pty_with_command(
     Ok(PtySpawnResult { id })
 }
 
+/// Claude Code がバックグラウンドのセッションの環境に置く、そのセッションのディレクトリ
+/// （`<設定ディレクトリ>/jobs/<id>`。2.1.358 で実測）。
+const JOB_DIR_ENV: &str = "CLAUDE_JOB_DIR";
+
+/// このプロセスを起こしたのがバックグラウンドのセッションなら、その id（#809。`pike` の CLI の側で
+/// 呼ぶ）。**そのとき `PIKE_PTY_ID` は起動元のターミナルを指す**（環境を引き継ぐため）ので、
+/// 画面の居場所はこの id で引き直す（`attached_terminal`）。
+pub(crate) fn calling_job() -> Option<String> {
+    job_of_dir(&std::env::var(JOB_DIR_ENV).ok()?)
+}
+
+/// `<設定ディレクトリ>/jobs/<id>` の末尾。
+fn job_of_dir(dir: &str) -> Option<String> {
+    let id = crate::fs::file_name_of(dir.trim_end_matches(['/', '\\']));
+    validate_slug(id, "job id").ok()?;
+    Some(id.to_owned())
+}
+
 /// Inject `PIKE_WINDOW_LABEL` so child processes (including pike CLI invoked
 /// from the shell) can identify the originating Pike window, and `PIKE_PTY_ID`
 /// so the WSL busy probe can find the shell and its children by env marker
@@ -346,7 +370,11 @@ fn apply_pike_env(
 ) {
     cmd.env("PIKE_WINDOW_LABEL", label);
     cmd.env("PIKE_PTY_ID", pty_id);
-    let mut names = vec!["PIKE_WINDOW_LABEL", "PIKE_PTY_ID"];
+    // `CLAUDE_JOB_DIR` は Claude Code がバックグラウンドのセッションに付ける（#809。読むのは
+    // `calling_job`）。WSL から起こされた pike.exe にも届くよう `WSLENV` に載せる。Pike 自身が継いで
+    // いたら外す（ここで開くターミナルは、そのセッションのものではない）。
+    cmd.env_remove(JOB_DIR_ENV);
+    let mut names = vec!["PIKE_WINDOW_LABEL", "PIKE_PTY_ID", JOB_DIR_ENV];
     if let Some(vars) = agent_mod {
         for (name, value) in &vars {
             cmd.env(name, value);
@@ -435,6 +463,8 @@ pub async fn pty_spawn(
     // spawn のたびに受ける（プロセスに 1 つの static へ写す形だと、起動直後に復元される
     // ターミナルが写しより先に立ちうる）。
     agent_mod: bool,
+    // `claude attach` で画面をつなぐタブなら、つなぐ相手（`PtySession::attach_id`）。
+    attach: Option<String>,
     window: Window,
     app: AppHandle,
     state: State<'_, PtyState>,
@@ -532,6 +562,7 @@ pub async fn pty_spawn(
             cwd,
             msys: matches!(shell, Some(ShellConfig::GitBash)),
             window_label: window.label().to_owned(),
+            attach_id: attach,
         },
         app,
         &state,
@@ -570,6 +601,7 @@ pub async fn pty_spawn_tmux(
             // tmux は WSL の中で起こすので、報告される現在地は WSL の native なパス。
             msys: false,
             window_label: window.label().to_owned(),
+            attach_id: None,
         },
         app,
         &state,
@@ -713,10 +745,16 @@ pub async fn pty_busy_count(state: State<'_, PtyState>) -> Result<usize, String>
 }
 
 /// `pty_busy_count` の実体。コマンドを経ずに終了の判断をする経路（トレイの「終了」）も呼ぶ。
+/// バックグラウンドのセッションに画面をつないだだけのもの（#809）は数えない（終わらせても
+/// セッションは止まらない。フロントの `isProbeableTerminal` と同じ扱い）。
 pub async fn busy_count(state: &PtyState) -> Result<usize, String> {
     let probes: Vec<BusyProbe> = {
         let sessions = state.sessions.lock().map_err(|e| e.to_string())?;
-        sessions.values().map(|s| s.busy.clone()).collect()
+        sessions
+            .values()
+            .filter(|s| s.attach_id.is_none())
+            .map(|s| s.busy.clone())
+            .collect()
     };
     tokio::task::spawn_blocking(move || busy::count_busy(&probes))
         .await
@@ -820,6 +858,21 @@ pub fn window_for_pty(state: &PtyState, id: &str) -> Option<String> {
     sessions.get(id).map(|s| s.window_label.clone())
 }
 
+/// バックグラウンドのセッション `job`（`calling_job` が添えたもの。無ければ `None`）の画面を
+/// つないでいるターミナル（#809）。シェルが終わったものは除く（切り離したあと）。
+/// **`PIKE_PTY_ID` で呼び出し元を決める経路は、先にこれを引く**（エージェントの知らせ・
+/// `pike run`・`pike <パス>`）。
+pub fn attached_terminal(app: &AppHandle, job: Option<&str>) -> Option<String> {
+    use tauri::Manager;
+    let job = job?;
+    let state = app.try_state::<PtyState>()?;
+    let sessions = state.sessions.lock().ok()?;
+    sessions
+        .iter()
+        .find(|(_, s)| s.attach_id.as_deref() == Some(job) && !s.exited.load(Ordering::SeqCst))
+        .map(|(id, _)| id.clone())
+}
+
 /// Remove all PTY sessions belonging to a specific window.
 ///
 /// Explicitly calls `killer.kill()` on each removed session before dropping it.
@@ -909,7 +962,17 @@ fn parse_osc7_url(buf: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BusyProbe, live_wsl_distros};
+    use super::{BusyProbe, job_of_dir, live_wsl_distros};
+
+    /// Windows と WSL のどちらの形からも、末尾の id だけを取る（#809）。
+    #[test]
+    fn reads_the_job_id_from_its_directory() {
+        let id = Some("e93b781e".to_owned());
+        assert_eq!(job_of_dir(r"C:\Users\me\.claude\jobs\e93b781e"), id);
+        assert_eq!(job_of_dir("/home/me/.claude/jobs/e93b781e/"), id);
+        assert_eq!(job_of_dir(""), None);
+        assert_eq!(job_of_dir("/home/me/jobs/a|b"), None);
+    }
 
     fn wsl(distro: &str) -> BusyProbe {
         BusyProbe::Wsl {

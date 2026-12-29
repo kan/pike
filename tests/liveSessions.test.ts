@@ -38,6 +38,7 @@ function session(id: string, status: LiveSession['status'], statusSince: number 
     version: null,
     title: null,
     gitBranch: null,
+    attachId: null,
   }
 }
 
@@ -312,8 +313,11 @@ test('キーで移る先は端で反対側へ回り、条件に当たる行だ�
   assert.equal(nextLiveIndex([], -1, 1), null)
 })
 
-test('移り先の説明はタブ → プロジェクト → ディレクトリの順', () => {
-  assert.equal(liveSessionJumpKey({ tabId: 't1', project: {} }), 'liveSessions.jumpTab')
-  assert.equal(liveSessionJumpKey({ tabId: null, project: {} }), 'liveSessions.jumpProject')
-  assert.equal(liveSessionJumpKey({ tabId: null, project: null }), 'liveSessions.jumpDir')
+test('移り先の説明はタブ → 裏のセッションにつなぐ → プロジェクト → ディレクトリの順', () => {
+  const key = (tabId: string | null, attachId: string | null, project: unknown) =>
+    liveSessionJumpKey({ tabId, attachId, project })
+  assert.equal(key('t1', 'e93b781e', {}), 'liveSessions.jumpTab')
+  assert.equal(key(null, 'e93b781e', {}), 'liveSessions.jumpAttach')
+  assert.equal(key(null, null, {}), 'liveSessions.jumpProject')
+  assert.equal(key(null, null, null), 'liveSessions.jumpDir')
 })

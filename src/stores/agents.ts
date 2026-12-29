@@ -18,7 +18,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { AGENTS, type AgentLauncher, isLauncherVisible } from '../lib/agents'
+import { AGENTS, type AgentId, type AgentLauncher, isLauncherVisible } from '../lib/agents'
 import { agentDetect } from '../lib/tauri'
 import type { ShellType } from '../types/tab'
 import { useSettingsStore } from './settings'
@@ -63,6 +63,12 @@ export const useAgentStore = defineStore('agents', () => {
     return settings.agentLaunchers.filter((l) => isLauncherVisible(l, detected))
   }
 
+  /** 裏のセッションを操作する画面を持つエージェントのうち、そのシェルで見つかったもの（#809）。 */
+  function managersFor(shell: ShellType | null | undefined): { id: AgentId; command: string }[] {
+    const detected = probe.answerFor(shell) ?? []
+    return AGENTS.flatMap((a) => (a.manage && detected.includes(a.bin) ? [{ id: a.id, command: a.manage }] : []))
+  }
+
   /** そのシェルについて聞いておく（`detect` と違い、`currentShell` は変えない）。 */
   async function prefetch(shell: ShellType | undefined, root: string): Promise<void> {
     await probe.ask(shell, root)
@@ -84,5 +90,5 @@ export const useAgentStore = defineStore('agents', () => {
     await probe.ask(shell, root)
   }
 
-  return { detectedBins, launchers, launchersFor, detect, prefetch }
+  return { detectedBins, launchers, launchersFor, managersFor, detect, prefetch }
 })

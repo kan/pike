@@ -105,6 +105,8 @@ pub struct LiveSession {
     /// 記録から読んだ題（再開のメニューと同じ規則）。記録が見つからなければ無い。
     pub title: Option<String>,
     pub git_branch: Option<String>,
+    /// バックグラウンドのセッション（`claude --bg`）なら、画面をつなぐときに渡す id（#809）。
+    pub attach_id: Option<String>,
 }
 
 /// 1 つのアカウントの一覧。

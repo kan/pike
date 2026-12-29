@@ -73,7 +73,8 @@ export async function initAgentNotice() {
     void handleNotice(event.payload)
   })
   // 通知のクリック（#318）。**Rust が押されたウィンドウにだけ送る**ので、こちらも
-  // 同じく自分宛てだけを受ける。
+  // 同じく自分宛てだけを受ける。別のウィンドウから、つないであるターミナルへ移るとき（#809 の
+  // `reveal_attached_terminal`）も同じ知らせで来る。
   await getCurrentWindow().listen<string>('toast_activated', (event) => {
     void handleActivated(event.payload)
   })

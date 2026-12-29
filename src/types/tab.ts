@@ -351,6 +351,11 @@ export type TerminalTab = {
    * 返してある）。Ctrl+C でもシェルを終わらせ、セッションには残さない。
    */
   pikeRun?: boolean
+  /**
+   * 裏で動いているエージェントのセッションに画面をつないでいるタブ（#809。`AgentDef.attach` に
+   * 渡した id）。閉じてもセッションは止まらないので閉じるときに確認せず、セッションにも残さない。
+   */
+  attachId?: string
   /** 右のペインで、このタブの前に選ばれていたタブ。閉じたらそこへ戻す（保存しない）。 */
   returnTo?: string
   cwd?: string
@@ -784,10 +789,12 @@ export type Tab = (
 /**
  * シェルが生きていて、動いているかを問い合わせられるターミナル（#178 / #741）。シェルが
  * 終わったもの（`exitCode` がある）と、起動の途中で pty の id がまだ無いものは外れる。
+ * **裏のセッションに画面をつないだだけのもの（`attachId`、#809）も外す**（閉じてもセッションは
+ * 止まらず、失うものが無い。Rust の `busy_count` も同じ扱い）。
  * タブを閉じるときの確認（`busyTerminals`）と一括解除（`lib/idleRelease.ts`）が同じ述語を読む。
  */
 export function isProbeableTerminal(tab: Tab): tab is TerminalTab & { ptyId: string } {
-  return tab.kind === 'terminal' && !!tab.ptyId && tab.exitCode == null
+  return tab.kind === 'terminal' && !!tab.ptyId && tab.exitCode == null && !tab.attachId
 }
 
 export function isUnsavedEditor(tab: Tab): tab is EditorTab {

@@ -392,7 +392,11 @@ export const useProjectStore = defineStore('project', () => {
     const running = new Set<string>()
     for (const { id, tabs } of projects) {
       const busy = tabs.some(
-        (tab) => tab.kind === 'terminal' && tab.exitCode == null && (!tab.ptyId || stateOf.get(tab.ptyId) !== 'idle'),
+        (tab) =>
+          tab.kind === 'terminal' &&
+          tab.exitCode == null &&
+          !tab.attachId &&
+          (!tab.ptyId || stateOf.get(tab.ptyId) !== 'idle'),
       )
       if (busy) running.add(id)
     }

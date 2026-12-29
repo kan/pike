@@ -389,9 +389,10 @@ export function nextLiveIndex<T>(
 
 /**
  * 押したときにどこへ移るかの説明（i18n のキー）。行き先の決め方は `stores/liveSessions.ts` の
- * `jump` が正本で、ここはその 3 段をそのまま言う。
+ * `jump` が正本で、ここはその段をそのまま言う。
  */
-export function liveSessionJumpKey(row: { tabId: string | null; project: unknown }): string {
+export function liveSessionJumpKey(row: { tabId: string | null; attachId: string | null; project: unknown }): string {
   if (row.tabId) return 'liveSessions.jumpTab'
+  if (row.attachId) return 'liveSessions.jumpAttach'
   return row.project ? 'liveSessions.jumpProject' : 'liveSessions.jumpDir'
 }

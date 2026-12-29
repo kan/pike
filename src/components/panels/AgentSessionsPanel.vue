@@ -18,6 +18,7 @@ import ColorDot from '../ColorDot.vue'
 import LiveAccountHeading from '../LiveAccountHeading.vue'
 // biome-ignore lint/style/useImportType: template の <LiveLaunchMenu> で使う（biome は template を読まない）
 import LiveLaunchMenu from '../LiveLaunchMenu.vue'
+import LiveManageButton from '../LiveManageButton.vue'
 // biome-ignore lint/style/useImportType: template の <LiveSessionMenu> で使う（biome は template を読まない）
 import LiveSessionMenu from '../LiveSessionMenu.vue'
 import LiveStateMark from '../LiveStateMark.vue'
@@ -79,6 +80,7 @@ function tooltip(row: LiveSessionRow): string {
         <span class="account" :title="store.showHeadings ? undefined : (store.configDir ?? '')">
           <template v-if="!store.showHeadings">{{ store.account ?? store.configDir ?? '' }}</template>
         </span>
+        <LiveManageButton />
         <LiveViewToggle />
         <button class="detail-btn" data-testid="sessions-open-tab" @click="tabStore.addAgentSessionsTab()">
           <ExternalLink :size="12" :stroke-width="2" />

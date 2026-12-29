@@ -578,7 +578,9 @@ fn handle_second_instance(app: &AppHandle, args: &[String], cwd: &str) {
     let wait_id = wait::extract_wait_id(args);
     // 叩いたターミナルの今の持ち主を先に引く（#469）。`--from-window` はシェルを起こした
     // ときのウィンドウで、プロジェクトを別のウィンドウへ移したあとは古い。
-    let from_window = cli::extract_from_pty(args)
+    // バックグラウンドのセッション（#809）は、画面をつないでいるターミナルを優先する。
+    let from_window = pty::attached_terminal(app, cli::extract_from_job(args).as_deref())
+        .or_else(|| cli::extract_from_pty(args))
         .and_then(|pty_id| {
             app.try_state::<pty::PtyState>()
                 .and_then(|state| pty::window_for_pty(&state, &pty_id))
@@ -929,15 +931,7 @@ fn try_handle_activation(app: &AppHandle, args: &[String]) -> bool {
         return false;
     };
     log::debug!("[toast] activated: {act:?}");
-    if let Some(w) = app
-        .try_state::<pty::PtyState>()
-        .and_then(|state| pty::window_for_pty(&state, &act.pty))
-        .and_then(|label| app.get_window(&label))
-    {
-        restore_window(&w);
-        // **そのタブまで連れて行くのはフロントの仕事**（別プロジェクトのタブなら切り替えが
-        // 要り、その手順は `stores/project.ts` にある）。ここは pty id をそのまま返す。
-        let _ = w.emit("toast_activated", act.pty);
+    if reveal_terminal(app, &act.pty) {
         return true;
     }
     // **実在を確かめてから開く。** 消したプロジェクトや、破棄済みの一時プロジェクト
@@ -951,6 +945,30 @@ fn try_handle_activation(app: &AppHandle, args: &[String]) -> bool {
         }
     }
     true
+}
+
+/// ターミナルを持つウィンドウを前に出し、そのタブを選ばせる。持つウィンドウが無ければ `false`。
+///
+/// **そのタブまで連れて行くのはフロントの仕事**（別プロジェクトのタブなら切り替えが要り、その
+/// 手順は `stores/project.ts` にある）。ここは pty id をそのまま渡す（`useAgentNotice.ts`）。
+fn reveal_terminal(app: &AppHandle, pty_id: &str) -> bool {
+    let Some(w) = app
+        .try_state::<pty::PtyState>()
+        .and_then(|state| pty::window_for_pty(&state, pty_id))
+        .and_then(|label| app.get_window(&label))
+    else {
+        return false;
+    };
+    restore_window(&w);
+    let _ = w.emit("toast_activated", pty_id);
+    true
+}
+
+/// バックグラウンドのセッションに画面をつないだターミナルが、どれかのウィンドウにあればそこへ
+/// 移る（#809）。フロントは自分のウィンドウのタブしか知らないので、2 枚目をつなぐ前に聞く。
+#[tauri::command]
+fn reveal_attached_terminal(attach_id: String, app: AppHandle) -> bool {
+    pty::attached_terminal(&app, Some(&attach_id)).is_some_and(|id| reveal_terminal(&app, &id))
 }
 
 /// Focus the project window for `id` if it's live, else build it. Shared by the
@@ -2077,6 +2095,7 @@ pub fn run() {
             project_move_to_window,
             project_for_window,
             focus_project_window,
+            reveal_attached_terminal,
             open_global_window,
             menus_refresh,
             tray_set_tooltip,

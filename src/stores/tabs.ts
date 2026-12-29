@@ -335,6 +335,7 @@ export const useTabStore = defineStore('tabs', () => {
     /** 持ち主。省略＝今見せているプロジェクト。 */
     projectId?: string | null
     pikeRun?: boolean
+    attachId?: string
     returnTo?: string
     /** 選ばずに足す（見ているタブもフォーカスも動かさない）。 */
     background?: boolean
@@ -345,6 +346,7 @@ export const useTabStore = defineStore('tabs', () => {
       pane: options?.pane,
       projectId: options?.projectId,
       pikeRun: options?.pikeRun,
+      attachId: options?.attachId,
       returnTo: options?.returnTo,
       restore: options?.restore,
       kind: 'terminal',
@@ -454,8 +456,7 @@ export const useTabStore = defineStore('tabs', () => {
   /**
    * Terminals in `list` that still have a process other than the shell running.
    * Tabs whose shell already exited are skipped, and a failing probe reports
-   * "not busy" so a broken check never blocks closing (see `pty_is_busy`).
-   */
+   * "not busy" so a broken check never blocks closing (see `pty_is_busy`).   */
   async function busyTerminals(list: Tab[]): Promise<TerminalTab[]> {
     const candidates = list.filter(isProbeableTerminal)
     const flags = await Promise.all(candidates.map((t) => ptyIsBusy(t.ptyId).catch(() => false)))
@@ -1775,8 +1776,9 @@ export const useTabStore = defineStore('tabs', () => {
     const sessionTabs: SessionTabDef[] = visibleTabs.value
       .filter(
         (t): t is Tab & (TerminalTab | EditorTab | BrowserTab) =>
-          // `pike run`（#787）のタブは残さない。頼んだプログラムはもう待っていない。
-          (t.kind === 'terminal' && !t.pikeRun) || t.kind === 'editor' || t.kind === 'browser',
+          // `pike run`（#787）のタブは残さない。頼んだプログラムはもう待っていない。裏のセッションに
+          // つないだタブ（#809）も残さない（別の環境やアカウントのことがあり、一覧から開き直せる）。
+          (t.kind === 'terminal' && !t.pikeRun && !t.attachId) || t.kind === 'editor' || t.kind === 'browser',
       )
       .map((t): SessionTabDef => {
         const base = { id: t.id, kind: t.kind, title: t.title, pinned: t.pinned, pane: t.pane }

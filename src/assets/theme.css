@@ -1286,6 +1286,32 @@ textarea,
   color: var(--text-primary);
 }
 
+/* `.mode-toggle` の隣に置く、単独の小さなボタン（セッションの一覧の「隠す」と `claude agents`）。 */
+.mode-side-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mode-side-btn:not(.active):hover {
+  background: var(--tab-hover-bg);
+  color: var(--text-primary);
+}
+
+.mode-side-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
 /* 他の設定の都合で選べないとき（#341）。値は見せたまま、押せないことだけを伝える。 */
 .mode-toggle.disabled {
   opacity: 0.5;

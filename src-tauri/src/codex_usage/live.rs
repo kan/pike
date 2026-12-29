@@ -137,6 +137,7 @@ fn session_of(
         version: head.version,
         title,
         git_branch: head.git_branch,
+        attach_id: None,
     }
 }
 

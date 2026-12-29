@@ -73,6 +73,13 @@ export interface AgentDef {
    */
   configEnv?: string
   /**
+   * 裏で動いているセッションに画面をつなぐ行（#809。引数は `LiveSession.attachId`）。`resume` と
+   * 違って同じプロセスにつながるので、会話が 2 つに分かれない。**持たないエージェントは省く**。
+   */
+  attach?: (attachId: string) => string
+  /** 裏のセッションを一覧して操作する画面を開く行（#809）。**持たないエージェントは省く**。 */
+  manage?: string
+  /**
    * ログインし直すコマンド（#381）。使用量が `loginRequired` を返したとき、StatusBar と
    * 状態タブのボタンがこれをターミナルタブで走らせる。**持たないエージェントは省く**
    * （ログインが切れたことを知る手段が今は Claude の `/usage` しか無い）。
@@ -91,6 +98,8 @@ export const AGENTS: AgentDef[] = [
     ],
     resume: (id) => `claude --resume ${id}`,
     configEnv: 'CLAUDE_CONFIG_DIR',
+    attach: (id) => `claude attach ${id}`,
+    manage: 'claude agents',
     login: 'claude auth login',
   },
   {

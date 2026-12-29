@@ -74,7 +74,7 @@ export async function ptySpawn(
   id: string,
   cols: number,
   rows: number,
-  opts?: { cwd?: string; shell?: ShellType; agentMod?: boolean },
+  opts?: { cwd?: string; shell?: ShellType; agentMod?: boolean; attach?: string },
 ): Promise<void> {
   await invoke<PtySpawnResult>('pty_spawn', {
     id,
@@ -84,6 +84,8 @@ export async function ptySpawn(
     shell: opts?.shell ?? null,
     // 同梱の Claude Code の mod を読み込ませるか（#437）。設定を持つのはフロント。
     agentMod: opts?.agentMod ?? false,
+    // 裏のセッションに画面をつなぐタブなら、その id（`TerminalTab.attachId`）。
+    attach: opts?.attach ?? null,
   })
 }
 
@@ -289,6 +291,14 @@ export async function projectTakeMoved<T>(): Promise<T[]> {
  *  was found. When false, the caller switches its own window in place. */
 export async function focusProjectWindow(projectId: string): Promise<boolean> {
   return invoke('focus_project_window', { projectId })
+}
+
+/**
+ * 裏のセッションに画面をつないだターミナルがどれかのウィンドウにあれば、そのウィンドウを前に出して
+ * タブを選ばせる（#809）。無ければ `false`。
+ */
+export async function revealAttachedTerminal(attachId: string): Promise<boolean> {
+  return invoke('reveal_attached_terminal', { attachId })
 }
 
 // Project — CRUD
