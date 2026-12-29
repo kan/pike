@@ -41,6 +41,7 @@ import {
   focusProjectWindow,
   gitWorktreeList,
   projectWindowList,
+  revealAttachedTerminal,
   windowRestore,
 } from '../lib/tauri'
 import type { GitWorktree } from '../types/git'
@@ -104,13 +105,13 @@ export interface LiveSessionRow extends LiveSession {
 /** 着いたウィンドウへ渡すもの（セッションの行から）。行のうち、再開に要る欄をそのまま運ぶ。 */
 type SessionReveal = Pick<
   LiveSessionRow,
-  'sessionId' | 'cwd' | 'agent' | 'status' | 'shell' | 'configDir' | 'configOverride'
+  'sessionId' | 'attachId' | 'cwd' | 'agent' | 'status' | 'shell' | 'configDir' | 'configOverride'
 > & {
   projectId: string
   /** 確認の文面と、開くタブの名前に使う。 */
   name: string
-  /** 着いたウィンドウですること。セッションを前に出すか、そのディレクトリでシェルを開くか。 */
-  action: 'session' | 'terminal'
+  /** 着いたウィンドウですること。セッションを前に出す、そのディレクトリでシェルを開く、移るだけ。 */
+  action: 'session' | 'terminal' | 'project'
 }
 
 /**
@@ -167,19 +168,29 @@ export type LiveEntry =
   | { kind: 'row'; key: string; row: LiveSessionRow; inFolder: boolean; stale: boolean }
 
 /**
- * 再開のコマンド。**別のアカウントには、エージェントの `configEnv`（Claude なら `CLAUDE_CONFIG_DIR`）を
- * 付ける**（付けないと、開いたターミナルが見ているアカウントで `--resume` を探して見つからない）。
+ * セッションのアカウントで `line` を走らせる行。**別のアカウントには、エージェントの `configEnv`（Claude なら
+ * `CLAUDE_CONFIG_DIR`）を付ける**（付けないと、開いたターミナルが見ているアカウントで探して見つからない）。
  * 既定の `~/.claude` のアカウントには付けない（`configOverride` が無い。付けると `.claude.json` の
  * 置き場が変わる）。
  */
+function inAccount(row: Pick<LiveSessionRow, 'agent' | 'configOverride'>, shell: ShellType, line: string): string {
+  const env = agentById(row.agent)?.configEnv
+  return env && row.configOverride ? withEnv(shell, env, row.configOverride, line) : line
+}
+
+/** 裏で動いているセッション（#809）に画面をつなぐコマンド。つなげないものは `null`。 */
+function attachLine(row: Pick<LiveSessionRow, 'agent' | 'attachId' | 'configOverride'>, shell: ShellType) {
+  const line = row.attachId && agentById(row.agent)?.attach?.(row.attachId)
+  return line ? inAccount(row, shell, line) : null
+}
+
+/** 再開のコマンド（`claude --resume <id>` など）。 */
 function resumeLine(
-  row: Pick<SessionReveal, 'agent' | 'sessionId' | 'configOverride'>,
+  row: Pick<LiveSessionRow, 'agent' | 'sessionId' | 'configOverride'>,
   shell: ShellType,
 ): string | null {
-  const def = agentById(row.agent)
-  if (!def) return null
-  const line = def.resume(row.sessionId)
-  return def.configEnv && row.configOverride ? withEnv(shell, def.configEnv, row.configOverride, line) : line
+  const line = agentById(row.agent)?.resume(row.sessionId)
+  return line ? inAccount(row, shell, line) : null
 }
 
 /**
@@ -383,17 +394,29 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       const shell = tab.shell ?? (tab.projectId ? projectStore.findProject(tab.projectId)?.shell : undefined)
       return shell ? liveSessionTabKey(agent, shell, id) : null
     }
+    // 裏のセッションにつないだタブ（`attachId`）は、下の `tabByAttach` だけで引く。
     for (const tab of tabStore.tabs) {
-      if (tab.kind !== 'terminal' || !tab.agentSession) continue
+      if (tab.kind !== 'terminal' || tab.attachId || !tab.agentSession) continue
       const running = tab.agentRun?.sessionId
       if (running && running !== tab.agentSession.id) continue
       const key = keyOf(tab, tab.agentSession.agent, tab.agentSession.id)
       if (key && !map.has(key)) map.set(key, tab.id)
     }
     for (const tab of tabStore.tabs) {
-      if (tab.kind !== 'terminal' || !tab.agentRun?.sessionId) continue
+      if (tab.kind !== 'terminal' || tab.attachId || !tab.agentRun?.sessionId) continue
       const key = keyOf(tab, tab.agentRun.agent, tab.agentRun.sessionId)
       if (key) map.set(key, tab.id)
+    }
+    return map
+  })
+
+  const attachKey = (shell: ShellType, attachId: string) => `${livePlaceKey(shell)}\n${attachId}`
+  /** 裏のセッションの画面をつないでいるタブ（#809）。切り離して残ったもの（`exitCode`）は除く。 */
+  const tabByAttach = computed(() => {
+    const map = new Map<string, string>()
+    for (const tab of tabStore.tabs) {
+      if (tab.kind !== 'terminal' || !tab.attachId || !tab.shell || tab.exitCode != null) continue
+      map.set(attachKey(tab.shell, tab.attachId), tab.id)
     }
     return map
   })
@@ -404,8 +427,10 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
    * 差し替わらないので、その `tabId` を読み続けると閉じたタブを指したままになる）。
    *
    * **突き合わせはエージェント・環境・セッション id の組で行う**（#633。理由は `liveSessionTabKey` の doc）。
+   * **裏のセッションは、画面をつないだタブだけを引く**（#809）。前に同じ会話を動かしていたタブには、もう居ない。
    */
-  function tabForSession(row: Pick<LiveSessionRow, 'agent' | 'shell' | 'sessionId'>): string | null {
+  function tabForSession(row: Pick<LiveSessionRow, 'agent' | 'shell' | 'sessionId' | 'attachId'>): string | null {
+    if (row.attachId) return tabByAttach.value.get(attachKey(row.shell, row.attachId)) ?? null
     return tabBySession.value.get(liveSessionTabKey(row.agent, row.shell, row.sessionId)) ?? null
   }
 
@@ -437,7 +462,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       list,
       rows: list.sessions.map((s: LiveSession): LiveSessionRow => {
         const owner = projectForCwd(s.cwd, list.shell, candidates.value)
-        const tabId = tabForSession({ agent: list.agent, shell: list.shell, sessionId: s.sessionId })
+        const tabId = tabForSession({ ...s, agent: list.agent, shell: list.shell })
         return {
           ...s,
           agent: list.agent,
@@ -446,7 +471,9 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
           configOverride: list.configOverride,
           project: owner,
           tabId,
-          peekable: !!tabId && sameKey.get(liveSessionTabKey(list.agent, list.shell, s.sessionId)) === 1,
+          // つないだタブは相手のプロセスが 1 つに決まるので、同じ会話の行が他にあっても覗ける。
+          peekable:
+            !!tabId && (!!s.attachId || sameKey.get(liveSessionTabKey(list.agent, list.shell, s.sessionId)) === 1),
           here: owner?.id === project.id,
         }
       }),
@@ -578,21 +605,69 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
   const emptyKey = computed(() => (loading.value && loadedFor.value === null ? 'common.loading' : 'liveSessions.empty'))
 
   /**
-   * セッションの居る場所へ飛ぶ。行き先は 3 段に落ちる:
+   * セッションの居る場所へ飛ぶ。行き先は 4 段に落ちる:
    *
    * 1. **このウィンドウのターミナルで動いているなら、そのタブ**（保持中の別プロジェクトなら
    *    そこへ切り替えてから）。
-   * 2. **`cwd` を含む登録済みのプロジェクト**。`cwd` を直に含むものが無ければ、git の main
+   * 2. **裏で動いているセッション（#809）なら、今のプロジェクトのまま、画面をつなぐタブを開く**
+   *    （`openAttached`。利用者の判断）。どこにも画面が無く、プロジェクトを移らなくても返事ができるため。
+   *    同じプロセスにつながるので確認も要らない。プロジェクトへは右クリックから移れる（`goToOwner`）。
+   * 3. **`cwd` を含む登録済みのプロジェクト**。`cwd` を直に含むものが無ければ、git の main
    *    worktree から引き直す（利用者の判断。リポジトリの外に作った worktree で動いている
    *    セッションも、元のプロジェクトへ寄せる）。そのプロジェクトを見せているウィンドウで
    *    `reveal` が動く（このウィンドウなら直に呼び、別のウィンドウなら `REVEAL_EVENT` で頼む）。
-   * 3. **どれでもなければ、そのディレクトリを開く**（`openDirectory`。登録するかは設定に従う）。
+   * 4. **どれでもなければ、そのディレクトリを開く**（`openDirectory`。登録するかは設定に従う）。
    */
   async function jump(row: LiveSessionRow) {
     if (!projectStore.currentProject) return
-    if (row.tabId && (await focusSessionTab(row.tabId))) return
+    // 行の `tabId` ではなく今のタブから引く（続けて押したとき、組み直す前の行で 2 枚目を開かない）。
+    const tabId = tabForSession(row)
+    if (tabId && (await focusSessionTab(tabId))) return
+    if (row.attachId) {
+      // 既にあるタブへ移れなかった（切り替えを断った）なら、そこで終える。2 枚目をつながず、
+      // 断ったばかりなのに `cwd` のプロジェクトへ移すこともしない。
+      if (tabId) return
+      // 別のウィンドウでつないでいれば、そちらへ。2 枚つなぐと、知らせがどちらに届くか決まらない。
+      if (await revealAttachedTerminal(row.attachId).catch(() => false)) return
+      // 聞いているあいだに、続けて押したぶんが開いていることがある。
+      const opened = tabForSession(row)
+      if (opened) return void (await focusSessionTab(opened))
+      if (openAttached(row)) return
+    }
     await goTo(row, 'session')
   }
+
+  /**
+   * セッションの環境でターミナルを開くときのシェル。**今のプロジェクトがセッションと同じ環境なら
+   * プロジェクトのもの**（利用者が選んだシェル）。
+   */
+  function shellFor(row: Pick<LiveSessionRow, 'shell'>): ShellType {
+    const own = projectStore.currentProject?.shell
+    return own && livePlaceKey(own) === livePlaceKey(row.shell) ? own : row.shell
+  }
+
+  /**
+   * 裏のセッションに画面をつなぐタブを、今のプロジェクトに開く（#809）。つなげないものなら `false`。
+   * 切り離す（Ctrl+Z）とコマンドが終わり、タブも閉じる。
+   */
+  function openAttached(row: LiveSessionRow): boolean {
+    const shell = shellFor(row)
+    const line = attachLine(row, shell)
+    if (!line || !row.attachId) return false
+    tabStore.addTerminalTab({
+      cwd: row.cwd,
+      shell,
+      autoStart: line,
+      title: row.name ?? liveSessionLabel(row),
+      closeOnExit: true,
+      keepOnError: true,
+      attachId: row.attachId,
+    })
+    return true
+  }
+
+  /** セッションのプロジェクトへ移るだけ（右クリック。裏のセッションでは、行を押しても移らないため）。 */
+  const goToOwner = (row: LiveSessionRow) => goTo(row, 'project')
 
   /**
    * このウィンドウのセッションのタブを選ぶ。**タブが保持中の別のプロジェクトのものなら、
@@ -637,6 +712,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     await goToProject(owner, {
       projectId: owner.id,
       sessionId: row.sessionId,
+      attachId: row.attachId,
       cwd: row.cwd,
       name: row.name ?? liveSessionLabel(row),
       action,
@@ -703,7 +779,8 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
   /** 右クリックのコピー 3 つ。何を写すかの正本（パネルとタブが同じものを呼ぶ）。 */
   const copySessionId = (row: LiveSessionRow) => copy(row.sessionId)
   const copyResumeCommand = (row: LiveSessionRow) => {
-    const line = resumeLine(row, row.shell)
+    // 裏のセッションを `--resume` すると同じ会話を 2 つのプロセスが持つので、つなぐ行を写す。
+    const line = attachLine(row, row.shell) ?? resumeLine(row, row.shell)
     if (line) void copy(line)
   }
   const copyCwd = (row: LiveSessionRow) => copy(row.cwd)
@@ -773,9 +850,9 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       })
       return
     }
-    // **シェルは、プロジェクトがセッションと同じ環境ならプロジェクトのもの**（利用者が選んだ
-    // シェル。`projectForCwd` は同じ環境のプロジェクトしか返さないので、ふつうはこちら）。
-    const shell = livePlaceKey(project.shell) === livePlaceKey(payload.shell) ? project.shell : payload.shell
+    if (payload.action === 'project') return
+    // `projectForCwd` は同じ環境のプロジェクトしか返さないので、ふつうはプロジェクトのシェルになる。
+    const shell = shellFor(payload)
     if (payload.action === 'terminal') {
       tabStore.addTerminalTab({ cwd: payload.cwd, shell })
       return
@@ -865,6 +942,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     launchIn,
     refresh,
     jump,
+    goToOwner,
     openTerminalAt,
     openInNewWindow,
     copySessionId,

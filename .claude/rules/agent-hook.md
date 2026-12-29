@@ -86,6 +86,12 @@ Claude Code と mod を止めている環境、届かないもの）。ここに
   （型定義は Claude Code が書き出す `claude-code.d.ts`。`just check` には入っていない）、
   Pike のターミナルの対話セッションでの確認。**`claude -p` では `session.measure` も
   `classic.Notification` も発火しない**（実測）ので、対話でしか確かめられない
+- **裏で動いているセッション（`claude --bg`）の `PIKE_PTY_ID` は、起動元のターミナルを指す**（環境を引き継ぐため。
+  #809）。`CLAUDE_JOB_DIR` があれば裏のセッションなので、CLI の側がその id（`pty::calling_job`）を添えて送り、
+  受けた Pike が画面をつないでいるターミナル（`pty::attached_terminal`）へ読み替える。
+  **`PIKE_PTY_ID` で呼び出し元を決める経路は 3 つ（知らせと状態・`pike run`・`pike <パス>`）で、足すときも同じに扱う**
+  - つないでいるターミナルが無いとき、**状態は捨てる**（起動元のタブで動いている別のセッションの状態を上書きする）。
+    知らせと `pike run` は起動元のターミナルへ出す（返答待ちに気付けるように）
 - **スキルも同じフォルダで配る**（`skills/`、#787。`pike run` を Claude に知らせる。
   `os-integration.md` の「`pike run`」）。Windows だけに配る
 - **mod のファイルを足したら `agent_mod.rs` の `FILES` にも足す**（バイナリへの埋め込みなので、

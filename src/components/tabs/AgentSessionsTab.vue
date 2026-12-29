@@ -26,6 +26,7 @@ import HelpButton from '../HelpButton.vue'
 import LiveAccountHeading from '../LiveAccountHeading.vue'
 // biome-ignore lint/style/useImportType: template の <LiveLaunchMenu> で使う（biome は template を読まない）
 import LiveLaunchMenu from '../LiveLaunchMenu.vue'
+import LiveManageButton from '../LiveManageButton.vue'
 // biome-ignore lint/style/useImportType: template の <LiveSessionMenu> で使う（biome は template を読まない）
 import LiveSessionMenu from '../LiveSessionMenu.vue'
 import LiveStateMark from '../LiveStateMark.vue'
@@ -124,6 +125,7 @@ function startedLabel(ms: number | null): string | null {
         <span v-if="store.checkedAt" class="updated">
           {{ t('liveSessions.updated', { when: updatedLabel(store.checkedAt) }) }}
         </span>
+        <LiveManageButton :size="14" />
         <LiveViewToggle :size="14" />
         <button class="icon-btn" :disabled="store.loading" :title="t('common.refresh')" @click="store.refresh()">
           <RefreshCw :size="14" :stroke-width="2" :class="{ spin: store.loading }" />

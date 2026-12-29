@@ -46,6 +46,9 @@ Exit code 125 means pike run itself failed (see stderr).";
 struct RunRequest {
     /// 呼び出し元のターミナル（`PIKE_PTY_ID`）。開くウィンドウとシェルはここから決まる。
     pty_id: String,
+    /// 呼び出し元がバックグラウンドのセッションなら、その id（#809。`pty::calling_job`）。
+    #[serde(default)]
+    job: Option<String>,
     /// CLI の現在地。WSL から呼ばれたときは UNC（`\\wsl.localhost\...`）で、シェルに合わせて
     /// 直すのはフロント（`usePikeRun.ts`）。
     cwd: String,
@@ -211,6 +214,7 @@ fn request(command: Vec<String>, output: bool) -> Result<RunResult, String> {
         .into_owned();
     let request = RunRequest {
         pty_id,
+        job: crate::pty::calling_job(),
         cwd,
         args: command,
         output,
@@ -311,13 +315,18 @@ fn receive(run_id: &str) -> std::io::Result<(File, RunRequest)> {
 fn accept(app: &tauri::AppHandle, run_id: &str) {
     use tauri::{Emitter, Manager};
 
-    let (mut pipe, request) = match receive(run_id) {
+    let (mut pipe, mut request) = match receive(run_id) {
         Ok(received) => received,
         Err(e) => {
             log::warn!("[run] cannot read the request: {e}");
             return;
         }
     };
+    // バックグラウンドのセッションは、画面をつないでいるタブの隣に開く。つないでいなければ、
+    // 引き継いだ `PIKE_PTY_ID`（起動元のターミナル）のまま。
+    if let Some(pty_id) = crate::pty::attached_terminal(app, request.job.as_deref()) {
+        request.pty_id = pty_id;
+    }
     let window = crate::agent_hook::window_of(app, &request.pty_id);
     let (Some(window), Some(state)) = (window, app.try_state::<RunState>()) else {
         reply(
@@ -424,6 +433,7 @@ mod tests {
             .unwrap();
         let sent = RunRequest {
             pty_id: "p".to_owned(),
+            job: Some("e93b781e".to_owned()),
             cwd: r"C:\x".to_owned(),
             args: args(&["echo 日本語 | cat"]),
             output: true,
@@ -457,6 +467,7 @@ mod tests {
             .unwrap();
         let sent = RunRequest {
             pty_id: "p".to_owned(),
+            job: None,
             cwd: String::new(),
             args: args(&["x"]),
             output: false,

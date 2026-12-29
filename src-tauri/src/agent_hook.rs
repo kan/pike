@@ -108,6 +108,10 @@ const EVENT_FLAG: &str = "--event=";
 /// `PIKE_PTY_ID` から読む）。
 const PTY_FLAG: &str = "--pty=";
 
+/// どのバックグラウンドのセッションから来たか（#809。`pty::calling_job`）。`PTY_FLAG` と同じく、
+/// 走っている Pike へ送るときにだけ付ける。
+const JOB_FLAG: &str = "--job=";
+
 /// 同梱の mod（#437）が起こした呼び出しの印。**これが無い呼び出しは捨てる**（`run_hook`）。
 /// 以前の版が `settings.json` に登録した行には付いていない。
 const VIA_MOD_FLAG: &str = "--via=mod";
@@ -471,6 +475,9 @@ fn send_to_running_pike(flags: Vec<String>) {
     ];
     args.extend(flags);
     args.push(format!("{PTY_FLAG}{pty_id}"));
+    if let Some(job) = crate::pty::calling_job() {
+        args.push(format!("{JOB_FLAG}{job}"));
+    }
     // 名乗りは受け取ったものをそのまま回す（無いものは受け側が捨てる）。
     if let Some(agent) = flag_value(AGENT_FLAG) {
         args.push(format!("{AGENT_FLAG}{agent}"));
@@ -670,9 +677,26 @@ pub fn try_handle_notice(app: &tauri::AppHandle, args: &[String]) -> bool {
     }
     // 状態の報告（#437）と通知は同じ配送に載ってくる。**1 通はどちらか片方**（送る側が
     // 分けて送る）で、`--state=` を持つものが状態。
-    if let Some(state) = parse_state(args) {
+    //
+    // **バックグラウンドのセッション（#809）の `--pty=` は起動元のターミナル**なので、画面を
+    // つないでいるターミナルに読み替える。
+    let job = find_flag(args, JOB_FLAG);
+    let attached = crate::pty::attached_terminal(app, job.as_deref());
+    if let Some(mut state) = parse_state(args) {
+        // つないでいなければ捨てる。起動元のタブでは別のセッションが動いていて、そちらの状態を
+        // 上書きしてしまう。
+        if job.is_some() {
+            let Some(pty_id) = attached else {
+                return true;
+            };
+            state.pty_id = pty_id;
+        }
         emit_state(app, state);
-    } else if let Some(notice) = parse_notice(args) {
+    } else if let Some(mut notice) = parse_notice(args) {
+        // 知らせは、つないでいなくても起動元へ届ける（返答待ちに気付けるように）。
+        if let Some(pty_id) = attached {
+            notice.pty_id = pty_id;
+        }
         emit_notice(app, notice);
     }
     true

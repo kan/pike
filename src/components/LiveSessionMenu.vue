@@ -44,6 +44,10 @@ defineExpose({ open, close })
   <Teleport to="body">
     <div v-if="row" ref="menuEl" class="panel-ctx-menu popup-surface" :style="style" @mousedown.stop>
       <button @click="run(store.jump)">{{ t('liveSessions.menuJump') }}</button>
+      <!-- 裏のセッションは行を押してもプロジェクトを移らない（`jump`）ので、移る項目を足す（#809）。 -->
+      <button v-if="row.attachId" data-testid="session-go-project" @click="run(store.goToOwner)">
+        {{ t('liveSessions.menuProject') }}
+      </button>
       <button @click="run(store.openInNewWindow)">{{ t('liveSessions.menuNewWindow') }}</button>
       <button @click="run(store.openTerminalAt)">{{ t('liveSessions.menuTerminal') }}</button>
       <div class="ctx-separator"></div>

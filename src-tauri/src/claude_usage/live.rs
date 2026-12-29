@@ -1,8 +1,9 @@
 //! 今動いている Claude Code のセッション（#625）。
 //!
 //! **出所は設定ディレクトリの `sessions/<pid>.json`。** Claude Code は対話のセッションごとに
-//! このファイルを置き、状態が変わるたびに書き直す（`status` は `busy` / `idle` / `waiting`、
-//! `waitingFor` は待っている理由の文言）。Pike のターミナルの外で起動した claude も、別の
+//! このファイルを置き、状態が変わるたびに書き直す（`status` は `busy` / `shell`（裏でコマンドが
+//! 動いている）/ `idle` / `waiting`、`waitingFor` は待っている理由の文言）。バックグラウンドの
+//! セッション（`claude --bg`、#809）も同じ場所に `kind: "bg"` と `jobId` 付きで並ぶ。Pike のターミナルの外で起動した claude も、別の
 //! Pike のウィンドウのものも、同じ場所に並ぶ。ここが読むのは**渡された設定ディレクトリ 1 つ**で、
 //! どのアカウント（設定ディレクトリ）とどの環境（Windows / WSL の distro）を読むかは
 //! `agent_live.rs` が決める（#633）。
@@ -63,16 +64,32 @@ pub(super) struct SessionRecord {
     waiting_for: Option<String>,
     updated_at: Option<u64>,
     status_updated_at: Option<u64>,
+    /// `interactive` か `bg`。
+    kind: Option<String>,
+    /// バックグラウンドのセッションの短い id（`claude attach` の引数）。
+    job_id: Option<String>,
     /// 先に起こしておく予備のプロセス（まだ誰も使っていない）。一覧には出さない。
     #[serde(default)]
     spare: bool,
+}
+
+impl SessionRecord {
+    /// `claude attach` に渡す id（`LiveSession::attach_id`）。シェルの行に埋まるので、形を確かめる。
+    fn attach_id(&self) -> Option<String> {
+        if self.kind.as_deref() != Some("bg") {
+            return None;
+        }
+        self.job_id
+            .clone()
+            .filter(|id| validate_slug(id, "job id").is_ok())
+    }
 }
 
 /// Claude Code の `status` を状態に写す。**知らない値は `Idle` へ倒す**（`LiveStatus::Idle` の doc）。
 fn status_of(raw: &str) -> LiveStatus {
     match raw {
         "waiting" => LiveStatus::Waiting,
-        "busy" => LiveStatus::Busy,
+        "busy" | "shell" => LiveStatus::Busy,
         _ => LiveStatus::Idle,
     }
 }
@@ -86,6 +103,7 @@ pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
         // `status` を持たないのは古い版の記録（手元の実測）。一覧には出さない。
         .filter_map(|r| {
             let status = status_of(r.status.as_deref()?);
+            let attach_id = r.attach_id();
             let session_id = r.session_id?;
             validate_slug(&session_id, "session id").ok()?;
             let (title, git_branch) = transcript_title(&projects, &r.cwd, &session_id)
@@ -102,6 +120,7 @@ pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
                 title,
                 git_branch,
                 session_id,
+                attach_id,
             })
         })
         .collect()
@@ -422,8 +441,25 @@ mod tests {
     fn maps_unknown_states_to_idle() {
         assert_eq!(status_of("waiting"), LiveStatus::Waiting);
         assert_eq!(status_of("busy"), LiveStatus::Busy);
+        assert_eq!(status_of("shell"), LiveStatus::Busy);
         assert_eq!(status_of("idle"), LiveStatus::Idle);
         assert_eq!(status_of("something-new"), LiveStatus::Idle);
+    }
+
+    /// つなげるのはバックグラウンドのセッションだけで、id はシェルの行に置ける形に限る。
+    #[test]
+    fn takes_the_attach_id_from_background_records_only() {
+        let attach = |kind: &str, job: &str| {
+            let json = format!(
+                r#"{{"pid":1,"cwd":"/x","status":"idle","kind":"{kind}","jobId":"{job}"}}"#
+            );
+            serde_json::from_str::<SessionRecord>(&json)
+                .unwrap()
+                .attach_id()
+        };
+        assert_eq!(attach("bg", "e93b781e").as_deref(), Some("e93b781e"));
+        assert_eq!(attach("interactive", "e93b781e"), None);
+        assert_eq!(attach("bg", "a; rm -rf x"), None);
     }
 
     #[test]

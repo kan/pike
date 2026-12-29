@@ -76,12 +76,14 @@ export function resolveTargetTerminal(): LiveTerminal | null {
 
 /**
  * そのターミナルの起動行が動かすエージェント。起動行で開いたタブでなければ null。
+ * **管理の画面（`AgentDef.manage`。`claude agents`）は数えない**: 会話の入力欄ではないので、
+ * 流し込んだ依頼がどの会話にも届かない。
  */
 function launchedAgent(tab: TerminalTab) {
   // ボタンで起動したもの（`launchedCommand`）は、開いたときの行（`autoStart`）より新しい。
   const command = tab.launchedCommand ?? tab.autoStart
   if (!command) return null
-  return AGENTS.find((a) => commandMentionsAgent(command, a)) ?? null
+  return AGENTS.find((a) => command !== a.manage && commandMentionsAgent(command, a)) ?? null
 }
 
 /**

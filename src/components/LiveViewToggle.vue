@@ -34,7 +34,7 @@ const hideTitle = computed(() =>
     <!-- 薄く出す設定を止めているあいだは、隠すものが無いのでボタンも出さない。 -->
     <button
       v-if="settings.liveSessionsDimStale"
-      class="hide-btn"
+      class="mode-side-btn"
       :class="{ active: store.hideStaleIdle }"
       :aria-pressed="store.hideStaleIdle"
       :aria-label="t('liveSessions.hideStale')"
@@ -74,31 +74,6 @@ const hideTitle = computed(() =>
 /* 見た目は `theme.css` の `.mode-toggle` / `.mode-btn`（設定画面の 2 択と同じ）。アイコンだけなので余白を詰める。 */
 .mode-btn {
   padding: 1px 6px;
-}
-
-/* 隠す切り替えは 1 つのボタン。押しているあいだは、2 択の選んでいる側と同じ塗りにする。 */
-.hide-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.hide-btn:not(.active):hover {
-  background: var(--tab-hover-bg);
-  color: var(--text-primary);
-}
-
-.hide-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
 }
 
 .hidden-count {

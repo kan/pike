@@ -62,6 +62,12 @@ describe('releasableProjectIds', () => {
     assert.deepEqual(releasableProjectIds(input({ a: [term('p1', 0)] })), ['a'])
   })
 
+  test('裏のセッションにつないだターミナルは問わず、外してよい', () => {
+    const attached = { ...term('p1'), attachId: 'e93b781e' } as Tab
+    assert.deepEqual(releasableProjectIds(input({ a: [attached] }, { p1: 'busy' })), ['a'])
+    assert.deepEqual(ptyIdsToProbe([attached]), [])
+  })
+
   test('未保存のエディタがあれば外さない', () => {
     assert.deepEqual(releasableProjectIds(input({ a: [editor('/x', true)], b: [editor('/y')] })), ['b'])
   })

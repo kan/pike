@@ -27,6 +27,8 @@ export interface LiveSession {
   /** 記録から読んだ題（再開のメニューと同じ規則。Codex は `thread_name` が先）。 */
   title: string | null
   gitBranch: string | null
+  /** 裏で動いているセッション（`claude --bg`）なら、画面をつなぐときに渡す id（#809）。 */
+  attachId: string | null
 }
 
 /**

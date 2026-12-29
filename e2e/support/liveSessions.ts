@@ -20,6 +20,7 @@ function sessions(now: number) {
     startedAt: Date.parse('2026-11-18T09:12:00+09:00'),
     version: '2.1.327',
     waitingFor: null,
+    attachId: null,
   }
   return [
     {
