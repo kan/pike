@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changes
+
+- 依存ライブラリを更新した（vue、pinia、marked、dompurify、tokio ほか）
+
 ## [0.83.0] - 2026-12-25
 
 ### Features
