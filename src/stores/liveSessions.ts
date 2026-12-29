@@ -35,8 +35,10 @@ import {
 import { openablePathForShell, relativeTime } from '../lib/paths'
 import { rootKey } from '../lib/projectPaths'
 import { loadJson, saveJson } from '../lib/storage'
+import { tabDisplayTitle } from '../lib/tabTitle'
 import {
   agentLiveSessionResumeDir,
+  agentLiveSessionStop,
   agentLiveSessions,
   focusProjectWindow,
   gitWorktreeList,
@@ -765,6 +767,69 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     else await projectStore.openDirectory(openablePathForShell(row.shell, row.cwd), 'window')
   }
 
+  /**
+   * 閉じればこのセッションが終わる、と言い切れるタブ（#816）。**今そこで動いていると mod が報告している
+   * タブだけ**: `agentSession` しか持たないタブは、同じ会話を別の場所で開き直したあとかもしれない。
+   * 同じ会話の行が 2 つあるとき（`peekable` が偽）も、どちらのプロセスのタブか分からないので外す。
+   * ピン留めしたタブは閉じない。
+   */
+  function closableTab(row: LiveSessionRow): string | null {
+    const id = row.peekable ? tabForSession(row) : null
+    const tab = id ? tabStore.tabs.find((t) => t.id === id) : undefined
+    if (tab?.kind !== 'terminal' || tab.pinned) return null
+    return tab.agentRun?.sessionId === row.sessionId ? tab.id : null
+  }
+
+  /**
+   * 一覧から終了できるセッションか（#816）。裏で動いているものと、このウィンドウのタブで動いているもの
+   * だけ。Pike の外のものは、プロセスを強制終了するほかに手段が無いので扱わない。
+   */
+  function canStop(row: LiveSessionRow): boolean {
+    if (!row.attachId) return closableTab(row) !== null
+    const tabId = tabForSession(row)
+    return !tabStore.tabs.some((tab) => tab.id === tabId && tab.pinned)
+  }
+
+  /**
+   * セッションを終了する（#816）。会話の記録は残る。裏のセッションは `claude stop`、タブで動いている
+   * ものはタブを閉じる。
+   *
+   * **必ず確認する。** 行の `status` は前の取得の時点のもので、稼働中かで出し分けると、そのあいだに
+   * 始まったターンを黙って止める。タブのほうは閉じるタブの名前も見せる: 強制終了された claude の
+   * `agentRun` は残りうるので、別の作業をしているシェルを指していないかを利用者が確かめられるように。
+   */
+  async function stop(row: LiveSessionRow) {
+    const name = liveSessionLabel(row)
+    if (!row.attachId) {
+      const tabId = closableTab(row)
+      const tab = tabStore.tabs.find((x) => x.id === tabId)
+      if (!tab) return
+      if (!(await confirmDialog(t('liveSessions.confirmStopTab', { name, tab: tabDisplayTitle(tab) })))) return
+      // 確認に答えるあいだに、別のセッションに替わったり別のタブへ移ったりしていれば何もしない。
+      if (closableTab(row) === tab.id) await tabStore.closeTabs([tab.id], { confirmBusy: false })
+      void refresh()
+      return
+    }
+    if (!(await confirmDialog(t('liveSessions.confirmStop', { name })))) return
+    const status = useStatusMessageStore()
+    status.show({ text: t('liveSessions.stopping', { name }), variant: 'loading' })
+    // つないだタブは止める前に控える。止まると先に attach が終わり、`tabByAttach` から外れることがある。
+    const attached = tabForSession(row)
+    try {
+      await agentLiveSessionStop(row.shell, row.configDir, row.configOverride, row.attachId)
+      status.show({ text: t('liveSessions.stopped', { name }), variant: 'success' })
+      // つないでいた画面を残さない（相手がもう居ない）。
+      if (attached) await tabStore.closeTabs([attached], { confirmBusy: false })
+    } catch (e) {
+      status.show({
+        text: t('liveSessions.stopFailed', { name, error: String(e) }),
+        variant: 'error',
+        durationMs: 6000,
+      })
+    }
+    void refresh()
+  }
+
   /** クリップボードへ写し、ステータスバーで知らせる。 */
   async function copy(text: string) {
     const status = useStatusMessageStore()
@@ -945,6 +1010,8 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     goToOwner,
     openTerminalAt,
     openInNewWindow,
+    canStop,
+    stop,
     copySessionId,
     copyResumeCommand,
     copyCwd,

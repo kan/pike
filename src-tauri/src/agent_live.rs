@@ -170,6 +170,23 @@ pub async fn agent_live_session_resume_dir(
     .map_err(|e| e.to_string())
 }
 
+/// 裏で動いているセッション（`claude --bg`）を止める（#816）。引数はどれも一覧の値
+/// （`LiveSessionList` の `shell` / `config_dir` / `config_override` と `LiveSession::attach_id`）。
+/// 会話の記録は残る。
+#[tauri::command]
+pub async fn agent_live_session_stop(
+    shell: ShellConfig,
+    config_dir: String,
+    config_override: Option<String>,
+    attach_id: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        claude_live::stop(&shell, &config_dir, config_override.as_deref(), &attach_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// `envs` の先頭は今のプロジェクトの環境（[`environments`]）。
 ///
 /// **環境ごとにスレッドを分けて読む。** WSL の環境では `sessions/` の読みも `/proc` の照合も

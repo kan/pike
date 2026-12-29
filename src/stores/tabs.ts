@@ -1414,8 +1414,8 @@ export const useTabStore = defineStore('tabs', () => {
    * 戻り値は「全部閉じたか」。確認（未保存のエディタ・実行中のターミナル）で断られた
    * ことを、呼び出し側が結果を数え直して推測しなくて済むようにするため。
    *
-   * `confirmBusy: false` は、呼び出し側が直前に判定を済ませているとき用（#741 の一括解除。
-   * あちらは判定できなかったものまで外すので、ここの fail open の判定より厳しい）。
+   * `confirmBusy: false` は、呼び出し側が直前に判定を済ませているとき用（#741 の一括解除と、#816 の
+   * セッションの終了。前者は判定できなかったものまで外すので、ここの fail open の判定より厳しい）。
    * 1 枚ずつの `ptyIsBusy` をもう一度走らせない。
    */
   async function closeTabs(ids: string[], opts?: { confirmBusy?: boolean }): Promise<boolean> {
@@ -1895,6 +1895,7 @@ export const useTabStore = defineStore('tabs', () => {
     addDiffTab,
     addPdfTab,
     closeTab,
+    closeTabs,
     clearAllTabs,
     confirmBusyTerminals,
     closeOtherTabs,

@@ -54,6 +54,12 @@ defineExpose({ open, close })
       <button @click="run(store.copySessionId)">{{ t('liveSessions.menuCopyId') }}</button>
       <button @click="run(store.copyResumeCommand)">{{ t('liveSessions.menuCopyResume') }}</button>
       <button @click="run(store.copyCwd)">{{ t('liveSessions.menuCopyCwd') }}</button>
+      <template v-if="store.canStop(row)">
+        <div class="ctx-separator"></div>
+        <button class="danger" data-testid="session-stop" @click="run(store.stop)">
+          {{ t('liveSessions.menuStop') }}
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>

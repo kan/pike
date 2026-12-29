@@ -217,7 +217,10 @@ fn run_auth_status(
 /// cmd は Pike のプロセス環境を継ぐので、Pike が別の `CLAUDE_CONFIG_DIR` を持って起動して
 /// いると、既定の dir と解決したアカウント（申告された `~/.claude`）ではなくそちらで動く。
 /// POSIX のシェルでは空の値を渡すことになるので消さない（WSL は Pike の環境を継がない）。
-fn config_env<'a>(shell: &ShellConfig, config_dir: Option<&'a str>) -> Vec<(&'a str, &'a str)> {
+pub(super) fn config_env<'a>(
+    shell: &ShellConfig,
+    config_dir: Option<&'a str>,
+) -> Vec<(&'a str, &'a str)> {
     match config_dir {
         Some(d) => vec![("CLAUDE_CONFIG_DIR", d)],
         None if !shell.is_posix() => vec![("CLAUDE_CONFIG_DIR", "")],
