@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- WSL が応答していないときに、開いたターミナルが理由も出ずに空白のまま止まって見えたのを直した。5 秒たっても何も出なければ、WSL の応答を待っていることを画面に表示する (#810)
+- `pike run` などで隠れたまま開いたターミナルが、12 桁 × 6 行の小さな画面で起動していたのを直した。長い URL が細かく折り返されていた。ペインの大きさで起動する (#810)
+
 ### Changes
 
 - 依存ライブラリを更新した（vue、pinia、marked、dompurify、tokio ほか）

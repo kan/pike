@@ -328,7 +328,8 @@ export default {
 
   // Terminal
   'terminal.failedSpawn': '[Failed to spawn PTY: {error}]',
-  'terminal.spawnWaiting': '[Waiting for the shell to start…]',
+  'terminal.spawnWaiting': 'Waiting for the shell to start…',
+  'terminal.wslWaiting': 'Waiting for WSL to respond…',
   'terminal.exited': '[Process exited with code {code}]',
   'terminal.wslElevationNotice': "Administrator doesn't apply inside WSL — use sudo for root.",
   'terminal.agentLaunch': 'Launch coding agent',

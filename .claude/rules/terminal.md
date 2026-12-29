@@ -52,7 +52,9 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
     手元で 1 枚開いて試しても再現しない
   - Rust は受けた id が UUID の形であることと、使用中でないことを確かめる
   - 再発の見張りは残してある（`TerminalTab.vue` の `SPAWN_STALL_MS` の doc）。ログに
-    `[pty] … no output` が出たら、取りこぼしが別の経路で残っている
+    `[pty] … no output` が出たら、WSL が応答していないか、取りこぼしが別の経路で残っている。
+    **「出力が届いたか」で判定しないこと**（#810）: ConPTY は中のプログラムが黙っていても制御列を
+    出すので、シェルが応答したか（`markResponded`）で見る
   - Docker ログ（`DockerLogsTab.vue` と `docker_logs_start`）も同じ形にしてある。あちらは
     返事を待つ相手がいないので固まりはしないが、ログの先頭が欠けていた
   - 読んで見つけたが、症状には結び付いていないもの: `pty_kill` は `sessions` のロックを握った
@@ -73,6 +75,8 @@ PTY・シェル・xterm.js と、ターミナル上で動かすコーディン�
   - xdg-open と Python は `BROWSER` を空白で割るので、ユーザー名やインストール先に空白があると起動できない
 - **OSC 8 のハイパーリンクは `linkHandler` で `openUrlWithConfirm` へ送る（#381、`useTerminalUrlLinks.ts`）**。渡さないと xterm 既定の `window.confirm` → `window.open` が走り、WebView の中で開こうとして何も起きない。Claude Code はログイン URL をこれで出す（折り返した行をまたいでも URL 全体を持つ）。**URL のリンク化の設定では切らない**（理由はあのファイルのコメント）
 - リサイズは `pty.resize()`（`portable-pty` の `PtySize`）で PTY サイズを更新
+- **隠れたタブで `fitAddon.fit()` を直に呼ばない（#810）。** `v-show` で寸法が無く、12 桁 × 6 行になる。
+  起動前の大きさは `fitBeforeSpawn`、起動後は `doFit`（見えているときだけ測る）を通す
 - **xterm は右に溝を持つ（#383 / #396）。** FitAddon は列数を決めるとき親の幅から
   `overviewRuler?.width` を引き、xterm 6 のスクロールバー（vscode の `ScrollableElement`）も
   同じ値で幅を決める。**1 つの値が確保量と描画幅の両方を決める**ので、`theme.css` の

@@ -18,7 +18,7 @@ import { useProgramStatus } from '../../composables/useProgramStatus'
 import { ptyRouter } from '../../composables/usePtyRouter'
 import { markTerminalOutput, registerTerminalPeek, unregisterTerminalPeek } from '../../composables/useTerminalPeek'
 import { attachUrlLinks } from '../../composables/useTerminalUrlLinks'
-import { awaitsWslRestart, reportSilentTerminal } from '../../composables/useWslRecovery'
+import { awaitsWslRestart, isWslShell, reportSilentTerminal } from '../../composables/useWslRecovery'
 import { useI18n } from '../../i18n'
 import { autoStartLine } from '../../lib/autoStartLine'
 import { ringBell } from '../../lib/bell'
@@ -81,17 +81,24 @@ const SPAWN_GRACE_PERIOD_MS = 2000
 /**
  * ターミナルが真っ黒のまま残ったときに、ログから理由を分けるための見張り（#459）。
  *
- * - `pty_spawn` が戻らない … `no response after` の行が出て、画面に「待っています」を出す
- * - 戻ったが 1 バイトも出力が来ない … `no output` の行が出る。**#459 の原因はこれだった**
+ * - `pty_spawn` が戻らない … `no response after` の行が出て、画面に「待っています」を重ねる
+ * - 戻ったが画面に 1 文字も出ない … `no output` の行が出る。**#459 の原因はこれだった**
  *   （起動を待つあいだに届いた最初の出力を捨てていた。今は起動を頼む前に受け口を登録する）。
- *   直したあとにこの行が出たら、取りこぼしが別の経路で残っている
+ *   直したあとにこの行が出たら、WSL が応答していないか、取りこぼしが別の経路で残っている
  * - どちらの行も無いのに黒い … 出力は届いていて、描画が止まっている
  *
+ * **出力が届いたかではなく、シェルが応答したかで見る**（`markResponded`、#810）。ConPTY は、中の
+ * プログラムが何も出さなくても、起動から 0.1 秒ほどでモードの設定とタイトルの制御列を自分で
+ * 出す（実測）。それを出力に数えると、WSL が固まっていても見張りが止まる。
+ *
  * 5 秒は `lib/tauri.ts` の `inOrder` の見張り（#415）と同じ。冷えた WSL の起動は数秒
- * かかるので、出力の側は長めに取る。
+ * かかるので、出力の側は長めに取る。WSL のターミナルは、`SPAWN_STALL_MS` のあいだ空白なら
+ * WSL を待っていることを画面に重ねる。
  */
 const SPAWN_STALL_MS = 5_000
 const NO_OUTPUT_MS = 15_000
+/** 隠れたまま起こすターミナルで、ペインの大きさも測れないとき（#810）。 */
+const FALLBACK_SIZE = { cols: 80, rows: 24 }
 
 /** xterm が Backspace として送るバイト。IME 確定直後の誤送出の判定にも使う。 */
 const DEL = '\x7f'
@@ -399,7 +406,43 @@ let ptyId: string | null = null
 let spawningId: string | null = null
 /** `SPAWN_STALL_MS` / `NO_OUTPUT_MS` の見張り（#459）。用が済んだら null。 */
 let spawnWatchdog: ReturnType<typeof setTimeout> | null = null
+let wslWatchdog: ReturnType<typeof setTimeout> | null = null
 let outputWatchdog: ReturnType<typeof setTimeout> | null = null
+/**
+ * 空白のまま待っている理由（#810）。**xterm には書かず、上に重ねる**: 書くと、あとから届く
+ * シェルの出力と混ざり、`pike run --output` が返す内容にも入る。
+ */
+const waitingNotice = ref<string | null>(null)
+
+/** 画面にまだ 1 文字も出ていないか。 */
+function screenBlank(): boolean {
+  const buf = terminal?.buffer.active
+  if (!buf) return false
+  for (let y = 0; y < buf.length; y++) {
+    if (buf.getLine(y)?.translateToString(true).trim()) return false
+  }
+  return true
+}
+
+/**
+ * シェルが応答したか。**一度立てたら下ろさない**: 起動行は `clear` から始まるので、黙って動く
+ * コマンドのあいだは画面が空に戻る。今の画面だけで決めると、WSL が健康でも「待っています」が出る。
+ */
+let responded = false
+
+function markResponded() {
+  if (responded) return
+  responded = true
+  waitingNotice.value = null
+  if (wslWatchdog) clearTimeout(wslWatchdog)
+  if (outputWatchdog) clearTimeout(outputWatchdog)
+  wslWatchdog = outputWatchdog = null
+}
+
+/** 書き込みが画面に反映されたあとに呼ぶ（xterm の解釈は非同期）。 */
+function checkResponded() {
+  if (!screenBlank()) markResponded()
+}
 /**
  * OSC 7501 のレコード（#711）。**ターミナル（pty）に属する**ので、このコンポーネントと寿命を
  * 共にする。別のウィンドウへ移したタブ（#469）では移動先で空から始まる（次の報告で戻る）。
@@ -610,6 +653,27 @@ function doFit() {
 }
 
 /**
+ * シェルを起こす前の大きさ決め。**隠れたタブは `v-show` で寸法を持たず、そのまま測ると
+ * 12 桁 × 6 行になる**（#810）。入れ物（`TabPane` の `.tab-host`）を測るあいだだけ、見えない
+ * まま置いて、ペインの大きさで測る。同じ処理の中で戻すので、画面には出ない。
+ */
+function fitBeforeSpawn(term: Terminal, fit: FitAddon) {
+  const host = termRef.value?.closest<HTMLElement>('.tab-host')
+  if (!host || tabStore.isTabVisible(props.tabId)) {
+    fit.fit()
+    return
+  }
+  const { display, visibility } = host.style
+  host.style.visibility = 'hidden'
+  host.style.display = ''
+  const measurable = host.clientWidth > 0 && host.clientHeight > 0
+  if (measurable) fit.fit()
+  host.style.display = display
+  host.style.visibility = visibility
+  if (!measurable) term.resize(FALLBACK_SIZE.cols, FALLBACK_SIZE.rows)
+}
+
+/**
  * 画面を、別のウィンドウの xterm に書けば同じになる形で書き出す（#469。
  * `lib/terminalHandoff.ts`）。スクロールバックと代替画面、マウスなどのモードまで入る。
  *
@@ -781,7 +845,7 @@ onMounted(async () => {
   registerPathLinks(terminal)
 
   terminal.open(termRef.value)
-  fitAddon.fit()
+  fitBeforeSpawn(terminal, fitAddon)
 
   // 覗く口を出す（#319）。**spawn より前に登録する**: `pty_spawn` が失敗した枝は
   // エラーを書いてから早期 return するので、あとに置くと**そのタブだけ永久に
@@ -897,9 +961,15 @@ onMounted(async () => {
   // 新しいプロンプト（OSC 133 `A`）で working / blocked を落とす（仕様の MUST）。bash には
   // 下の `__pike_prompt` が出させる。**飲み込まない**（他の誰かが読むかもしれない）。
   terminal.parser.registerOscHandler(133, (data) => {
-    if (data === 'A' || data.startsWith('A;')) programStatus.dropTransient()
+    if (data === 'A' || data.startsWith('A;')) {
+      markResponded()
+      programStatus.dropTransient()
+    }
     return false
   })
+  // 文字と `clear` が 1 回の書き込みで届くと、解釈が済んだ時点の画面は空になっている。改行は
+  // ConPTY が自分では出さないので、これもシェルが応答した印に数える（上の OSC 133 は bash だけ）。
+  terminal.onLineFeed(markResponded)
   // 全体のリセット（RIS = `ESC c`）でレコードを全部消す（仕様の規定）。xterm 自身のリセットも走らせる。
   terminal.parser.registerEscHandler({ final: 'c' }, () => {
     programStatus.reset()
@@ -957,16 +1027,13 @@ onMounted(async () => {
   ptyRouter.register(
     id,
     (data) => {
-      if (outputWatchdog) {
-        clearTimeout(outputWatchdog)
-        outputWatchdog = null
-      }
-      termRef_.write(data)
+      termRef_.write(data, responded ? undefined : checkResponded)
       // 「今ちゃんと動いているか」の目安（#319）。**出力のたびに来る**ので、ここでは
       // 時刻を 1 つ置くだけ（`markTerminalOutput` の doc）。
       markTerminalOutput(props.tabId)
     },
     (code) => {
+      markResponded()
       termRef_.write(`\r\n${t('terminal.exited', { code: String(code) })}\r\n`)
       // プロセスの終了で working / blocked を落とす（OSC 7501、#711）。done / error は残る。
       programStatus.dropTransient()
@@ -1027,7 +1094,7 @@ onMounted(async () => {
     spawnWatchdog = setTimeout(() => {
       spawnStalled = true
       logFrontend('warn', `[pty] spawn ${spawnLabel}: no response after ${SPAWN_STALL_MS}ms`)
-      terminal?.write(`${t('terminal.spawnWaiting')}\r\n`)
+      if (!responded) waitingNotice.value = t('terminal.spawnWaiting')
       reportSilentTerminal(spawnOpts.shell)
     }, SPAWN_STALL_MS)
     try {
@@ -1038,6 +1105,7 @@ onMounted(async () => {
       // 待っているあいだに閉じられたか、開き直された（#769）。開き直したタブは同じ id なので、
       // ここで失敗を記録すると新しいシェルのほうに付く。
       if (!terminal) return
+      waitingNotice.value = null
       terminal.write(`\r\n${t('terminal.failedSpawn', { error: String(e) })}\r\n`)
       // -1 indicates spawn failure so the badge distinguishes it from a real exit code
       tabStore.reportExit(props.tabId, 'spawn')
@@ -1071,7 +1139,15 @@ onMounted(async () => {
   // シェルは起動すれば必ず何か出す（プロンプトか、下で流す初期化行のエコー）。
   // 運ばれてきたシェル（#469）は起動済みで、黙っているのが普通。
   const spawnedPtyId = ptyId
-  if (!adoptId) {
+  // 起動を待っていた知らせは役目を終えた。まだ応答が無ければ、下の見張りが理由を出し直す。
+  waitingNotice.value = null
+  if (!adoptId && !responded) {
+    if (isWslShell(spawnOpts.shell)) {
+      wslWatchdog = setTimeout(() => {
+        wslWatchdog = null
+        waitingNotice.value = t('terminal.wslWaiting')
+      }, SPAWN_STALL_MS)
+    }
     outputWatchdog = setTimeout(() => {
       outputWatchdog = null
       logFrontend('warn', `[pty] ${spawnLabel}: no output ${NO_OUTPUT_MS}ms after spawn (pty=${spawnedPtyId})`)
@@ -1423,6 +1499,7 @@ onUnmounted(() => {
   window.removeEventListener('mousedown', closePromptMenu)
   if (resizeTimer) clearTimeout(resizeTimer)
   if (spawnWatchdog) clearTimeout(spawnWatchdog)
+  if (wslWatchdog) clearTimeout(wslWatchdog)
   if (outputWatchdog) clearTimeout(outputWatchdog)
   resizeObserver?.disconnect()
   unregisterTerminalPeek(props.tabId)
@@ -1559,6 +1636,7 @@ onUnmounted(() => {
         class="term-help"
       />
     </div>
+    <div v-if="waitingNotice" class="term-waiting" data-testid="terminal-waiting">{{ waitingNotice }}</div>
     <div ref="termRef" class="terminal-inner"></div>
   </div>
 </template>
@@ -1588,6 +1666,20 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   justify-content: center;
+}
+
+/* 空白のまま待っている理由（#810）。1 行目のカーソルに重ねないよう、少し下げて置く。
+   色はアプリのテーマではなくターミナルの配色に合わせる（明暗が食い違うことがある）。 */
+.term-waiting {
+  position: absolute;
+  top: 40px;
+  left: 16px;
+  right: 16px;
+  z-index: 4;
+  color: v-bind('settingsStore.colorScheme.foreground');
+  opacity: 0.7;
+  font-size: 13px;
+  pointer-events: none;
 }
 
 /* 位置と reveal は theme.css の `.hover-toolbar`。ここはメニューを開いているあいだ
