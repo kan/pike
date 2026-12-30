@@ -13,6 +13,8 @@ WebdriverIO と Tauri 向け WebDriver 連携で、Pike の画面を自動操作
 - **`@wdio/tauri-plugin`**（フロント guest）：`window.__TAURI__.core.invoke` をラップして
   invoke モックを可能にする。撮影ビルドでのみ `main.ts` が読み込む。
 - **`wdio.conf.ts` / `specs/`**：撮影シナリオ。
+- **`stubs/cheerio/`**：`webdriverio` が連れてくる `cheerio` を差し替える、中身の無いパッケージ。
+  理由と戻し方は `stubs/cheerio/index.js`。
 
 ## 本番ビルドを汚さない仕組み
 
