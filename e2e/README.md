@@ -204,7 +204,8 @@ EditorTab は `fs_read_file` を読まずその内容で描画するため、決
   `openHistory({ filePath })` から呼ぶ。待機は `.commit-row`。
 - **PDF（PdfTab）**：`onMounted` で `fs_read_file_base64` を叩き `data:application/pdf` を
   iframe に流す。`openPdf({ path })` から呼び、`fs_read_file_base64` を最小 PDF の base64
-  （`support/pdfFixture.ts`）でモックする。待機は `.pdf-frame` + 内蔵ビューワ描画の pause。
+  （`support/pdfFixture.ts`）でモックする。待機は `.pdf-frame` + 撮った画像の判定
+  （`waitForPdfViewer`。ツールバーが描かれ、続けて撮った 2 枚が同じになるまで）。
   **WebView2 内蔵 PDF ビューワの描画は `saveScreenshot` に写る**（ネイティブ面で空白になる懸念は
   杞憂だった）。
 - これらの media ヘルパーは開く前に `closeContentTabs()`（editor/preview/diff/history/pdf）で

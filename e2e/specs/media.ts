@@ -134,6 +134,54 @@ describe('screenshots: history tab', () => {
 // --- PDF タブ ---------------------------------------------------------------
 // PdfTab は fs_read_file_base64 の base64 を data:application/pdf として iframe に流す。
 // WebView2 内蔵 PDF ビューワの描画が saveScreenshot に写るかはここで検証する。
+//
+// ビューワのツールバーは、ページが出たあとに上から滑り込む。iframe の中は別の文書で要素を
+// 待てず、滑り込みは撮影用の CSS でも止まらないので、撮った画像で判定する。固定の待ち時間に
+// すると、遅いランナーでツールバーの無い画像が撮れる（v0.84.0 の撮影で起きた）。
+
+// ツールバーの帯（iframe の上端から 10〜30 CSS px。右端のヘルプボタンは除く）に、背景と違う色の
+// 画素（アイコンとページ番号）があるか。出ていないあいだは、帯がビューワの背景の 1 色になる。
+async function hasPdfToolbar(png: string): Promise<boolean> {
+  return browser.execute(async (b64) => {
+    const frame = document.querySelector('.pdf-frame')?.getBoundingClientRect()
+    if (!frame) return false
+    const img = new Image()
+    img.src = `data:image/png;base64,${b64}`
+    await img.decode()
+    const scale = img.naturalWidth / window.innerWidth
+    const w = Math.floor((frame.width - 60) * scale)
+    const h = Math.floor(20 * scale)
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return false
+    ctx.drawImage(img, frame.left * scale, (frame.top + 10) * scale, w, h, 0, 0, w, h)
+    const { data } = ctx.getImageData(0, 0, w, h)
+    let drawn = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const diff =
+        Math.abs(data[i] - data[0]) + Math.abs(data[i + 1] - data[1]) + Math.abs(data[i + 2] - data[2])
+      if (diff > 150) drawn++
+    }
+    return drawn > 200
+  }, png)
+}
+
+// ツールバーが出て、続けて撮った 2 枚が同じになる（滑り込みが終わる）まで待つ。
+async function waitForPdfViewer(): Promise<void> {
+  let previous = ''
+  await browser.waitUntil(
+    async () => {
+      const shot = await browser.takeScreenshot()
+      const still = shot === previous
+      previous = shot
+      return still && (await hasPdfToolbar(shot))
+    },
+    { timeout: 20_000, interval: 300, timeoutMsg: 'PDF ビューワのツールバーが出ない' },
+  )
+}
+
 describe('screenshots: pdf tab', () => {
   for (const { lang, theme } of MATRIX) {
     it(`pdf-tab ${lang} ${theme}`, async () => {
@@ -142,8 +190,7 @@ describe('screenshots: pdf tab', () => {
       await setFakeProject()
       await openPdf({ path: 'docs/spec.pdf' })
       await $('.pdf-frame').waitForDisplayed({ timeout: 10_000 })
-      // 内蔵ビューワのレンダリングが安定するまで少し待つ。
-      await browser.pause(1500)
+      await waitForPdfViewer()
       await shoot('pdf-tab', lang, theme)
     })
   }
