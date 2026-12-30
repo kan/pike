@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-30
+
 ### Features
 
 - **裏で動いている Claude Code のセッションに、一覧からつなげるようにした**：`claude --bg` などで裏に回したセッションの行を押すと、新しいターミナルが開き、`claude attach` でつながります。プロジェクトは切り替わりません。タブを閉じてもセッションは止まりません。セッションのプロジェクトへは、行の右クリックから移れます (#809)
@@ -2192,6 +2194,7 @@ Initial public release.
 - **Multi-window** — open projects in separate windows
 - **Self-updater** — check for updates from settings, auto-download & restart
 
+[0.84.0]: https://github.com/kan/pike/releases/tag/v0.84.0
 [0.83.0]: https://github.com/kan/pike/releases/tag/v0.83.0
 [0.82.0]: https://github.com/kan/pike/releases/tag/v0.82.0
 [0.81.0]: https://github.com/kan/pike/releases/tag/v0.81.0
