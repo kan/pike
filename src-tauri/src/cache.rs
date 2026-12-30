@@ -97,6 +97,40 @@ impl<T: Clone> MtimeCache<T> {
             return value.clone();
         }
         let value = read();
+        self.remember(path, modified, value.clone());
+        value
+    }
+
+    /// `get_or_read` と同じ。ただし**読めなかったら（`None`）覚えずに、前の値を返す**。
+    /// 頻繁に書き換わるファイルの、書きかけを読んだとき向け（mtime も進めないので、次に読み直す）。
+    /// mtime が取れなかったとき（`modified` が `None`。差し替えの途中など）も同じ。
+    pub fn get_or_try_read(
+        &self,
+        path: &Path,
+        modified: Option<SystemTime>,
+        read: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let known = self
+            .entries
+            .lock()
+            .ok()
+            .and_then(|map| map.get(path).cloned());
+        let Some(modified) = modified else {
+            return known.map(|(_, value)| value);
+        };
+        match known {
+            Some((at, value)) if at == modified => Some(value),
+            known => match read() {
+                Some(value) => {
+                    self.remember(path, modified, value.clone());
+                    Some(value)
+                }
+                None => known.map(|(_, value)| value),
+            },
+        }
+    }
+
+    fn remember(&self, path: &Path, modified: SystemTime, value: T) {
         if let Ok(mut map) = self.entries.lock() {
             match self.evict {
                 Evict::OlderThan(window) => {
@@ -109,9 +143,8 @@ impl<T: Clone> MtimeCache<T> {
                     }
                 }
             }
-            map.insert(path.to_path_buf(), (modified, value.clone()));
+            map.insert(path.to_path_buf(), (modified, value));
         }
-        value
     }
 }
 

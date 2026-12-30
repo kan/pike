@@ -1491,6 +1491,13 @@ export default {
   'liveSessions.menuCopyId': 'Copy session ID',
   'liveSessions.menuCopyResume': 'Copy resume command',
   'liveSessions.menuCopyCwd': 'Copy directory path',
+  'liveSessions.pr.open': 'Open',
+  'liveSessions.pr.draft': 'Draft',
+  'liveSessions.pr.merged': 'Merged',
+  'liveSessions.pr.closed': 'Closed',
+  'liveSessions.review.failing': 'A pull request has failing checks',
+  'liveSessions.review.changes': 'A pull request has requested changes',
+  'liveSessions.review.review': 'A pull request is waiting for review',
   'liveSessions.menuStop': 'End session',
   'liveSessions.confirmStop':
     'End "{name}"?\n\nAny work in progress is interrupted. The conversation is kept, so you can resume it later.',

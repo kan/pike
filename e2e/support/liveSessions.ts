@@ -21,6 +21,7 @@ function sessions(now: number) {
     version: '2.1.327',
     waitingFor: null,
     attachId: null,
+    job: null,
   }
   return [
     {

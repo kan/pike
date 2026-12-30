@@ -1485,6 +1485,13 @@ export default {
   'liveSessions.menuCopyId': 'セッション ID をコピー',
   'liveSessions.menuCopyResume': '再開コマンドをコピー',
   'liveSessions.menuCopyCwd': 'ディレクトリのパスをコピー',
+  'liveSessions.pr.open': 'オープン',
+  'liveSessions.pr.draft': 'ドラフト',
+  'liveSessions.pr.merged': 'マージ済み',
+  'liveSessions.pr.closed': 'クローズ済み',
+  'liveSessions.review.failing': 'PR の CI が失敗しています',
+  'liveSessions.review.changes': 'PR に変更要求があります',
+  'liveSessions.review.review': 'PR がレビューを待っています',
   'liveSessions.menuStop': 'セッションを終了',
   'liveSessions.confirmStop':
     '「{name}」を終了しますか？\n\n作業の途中なら中断されます。会話の記録は残るので、あとから再開できます。',

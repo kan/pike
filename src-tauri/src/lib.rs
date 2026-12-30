@@ -2229,6 +2229,7 @@ pub fn run() {
             issues::issues_cli_available,
             issues::issues_list,
             issues::issues_view,
+            issues::issues_pr_statuses,
             issues::issues_merge_methods,
             issues::issues_act,
             ci::ci_configs,

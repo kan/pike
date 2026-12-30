@@ -29,6 +29,16 @@ export interface LiveSession {
   gitBranch: string | null
   /** 裏で動いているセッション（`claude --bg`）なら、画面をつなぐときに渡す id（#809）。 */
   attachId: string | null
+  /** 裏で動いているセッションの途中経過と PR（#814）。 */
+  job: JobProgress | null
+}
+
+/** 裏で動いているセッションの途中経過と PR（#814。Rust の `claude_usage::job::JobProgress`）。 */
+export interface JobProgress {
+  /** 途中経過の 1 行（終わったセッションでは結果の要約）。 */
+  detail: string | null
+  /** セッションが作った PR の URL。 */
+  prs: string[]
 }
 
 /**

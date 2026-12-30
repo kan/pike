@@ -35,7 +35,15 @@ import type {
   PushOption,
   UnpushedFiles,
 } from '../types/git'
-import type { IssueAction, IssueDetail, IssueForge, IssueKind, IssueListResult, MergeMethod } from '../types/issues'
+import type {
+  IssueAction,
+  IssueDetail,
+  IssueForge,
+  IssueKind,
+  IssueListResult,
+  MergeMethod,
+  PrStatus,
+} from '../types/issues'
 import type { LiveSessionList } from '../types/liveSession'
 import type { ProjectConfig } from '../types/project'
 import type { ReplaceFileEdit, ReplaceOutcome, SearchBackendInfo, SearchOptions, SearchResult } from '../types/search'
@@ -1129,6 +1137,11 @@ export async function issuesList(
   kind: IssueKind,
 ): Promise<IssueListResult> {
   return invoke<IssueListResult>('issues_list', { forge, shell, root, limit, kind })
+}
+
+/** URL で指した PR の状態（#814）。並びは `urls` と同じで、読めないものは null。Rust が 60 秒覚える。 */
+export async function issuesPrStatuses(shell: ShellType, urls: string[]): Promise<(PrStatus | null)[]> {
+  return invoke<(PrStatus | null)[]>('issues_pr_statuses', { shell, urls })
 }
 
 export async function issuesView(

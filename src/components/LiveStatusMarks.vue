@@ -5,17 +5,16 @@
  */
 import { computed } from 'vue'
 import { liveRowKey, liveStatusMarks } from '../lib/liveSessions'
-import { type LiveSessionRow, useLiveSessionsStore } from '../stores/liveSessions'
+import type { LiveSessionRow } from '../stores/liveSessions'
 import LiveStateMark from './LiveStateMark.vue'
 
 const props = defineProps<{ sessions: readonly LiveSessionRow[] }>()
-const store = useLiveSessionsStore()
 const shown = computed(() => liveStatusMarks(props.sessions))
 </script>
 
 <template>
   <span class="live-marks">
-    <LiveStateMark v-for="row in shown.marks" :key="liveRowKey(row)" :status="row.status" :stale="store.isStale(row)" />
+    <LiveStateMark v-for="row in shown.marks" :key="liveRowKey(row)" :row="row" />
     <span v-if="shown.more > 0" class="more">+{{ shown.more }}</span>
   </span>
 </template>

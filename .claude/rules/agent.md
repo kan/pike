@@ -12,6 +12,7 @@ paths:
   - "src/composables/useAgentMenu.ts"
   - "src/components/AgentSessionsMenu.vue"
   - "src-tauri/src/claude_usage/live.rs"
+  - "src-tauri/src/claude_usage/job.rs"
   - "src-tauri/src/agent_live.rs"
   - "src-tauri/src/codex_usage/live.rs"
   - "src/lib/liveSessions.ts"
@@ -21,6 +22,9 @@ paths:
   - "src/components/panels/AgentSessionsPanel.vue"
   - "src/components/LiveSessionMenu.vue"
   - "src/components/LiveManageButton.vue"
+  - "src/components/LiveProgress.vue"
+  - "src/components/LiveSessionPrs.vue"
+  - "src/components/LiveStateMark.vue"
   - "src/components/tabs/AgentSessionsTab.vue"
 ---
 
@@ -248,6 +252,19 @@ doc（飛び先の 4 段）。ここには規範だけ置く。
     `LiveManageButton.vue` をパネルと詳細のタブが共有し、検出できた環境でだけ出す。**管理の画面は流し込みの
     相手に数えない**（`useTerminalInject.ts` の `launchedAgent`）
   - 裏のセッションからの知らせと `pike run` の宛先は `agent-hook.md`
+- **裏のセッションの途中経過と PR は `jobs/<jobId>/state.json` から読む**（#814。`claude_usage/job.rs`。項目の意味と実測は
+  あの doc が正本）。安定したインターフェースではないので、**どの項目も無くてよい形で受け、読めなければ何も出さない**。
+  `claude agents --json` に同じ情報が入ったら切り替える
+  - **質問の文（`needs`）は Rust の `waiting_on` が `status` と `waitingFor` に混ぜる**（本文で質問して止まったセッションは
+    `status` が `idle` のままなので、返答待ちに直す）。フロントで別に判定しない（件数・グループ・「次の返答待ち」の移動が
+    食い違う）。使うのは `tempo` が `blocked` のときだけで、`status` が `busy` のあいだは使わない（答えた直後に古い質問が残る）。
+    `shell`（ターンは終わり、裏のコマンドだけが動いている）では使う
+  - **PR の状態は `gh pr view` で取り、Rust が 60 秒覚える**（`issues_pr_statuses`。マージ・クローズ済みは 10 分）。一覧を
+    見ているあいだだけ聞く（`refreshPrs`）。**聞くのは GitHub と分かっているホストだけ**（`canAskPr`。URL は記録から
+    来るので、知らないホストへ `gh` を走らせると、押さなくても通信し、`GH_ENTERPRISE_TOKEN` を送りうる）。
+    チェックとレビューの判定は PR の一覧と同じ関数で、読めなければ番号だけ出す
+  - **印の優先順位は、返答待ち → 稼働中 → PR が対応待ち（`sessionReview`）→ 長く動いていない**。対応待ちの PR を持つ
+    セッションは `isStale` に入れない（隠すと、利用者を待っている PR が見えなくなる）。状態をまだ聞いていない PR を持つものも入れない（`isPrUnknown`）
 - **一覧から終了できるのは、裏のセッションと、このウィンドウのタブで動いていると言い切れるものだけ**（#816。
   利用者の判断。`canStop` / `closableTab`）。Pike の外のプロセスを強制終了する経路を足さない
   - 裏のセッションは `claude stop`（`claude_usage/live.rs` の `stop`）。**`claude rm` を使わない**（worktree も消す）

@@ -91,6 +91,7 @@ pike/
 │       ├── claude_usage/
 │       │   ├── mod.rs         # Claude Code のトークン使用量集計（~/.claude ログ解析）
 │       │   ├── config.rs      # CLAUDE_CONFIG_DIR の解決とアカウント読み出し（#225）
+│       │   ├── job.rs         # 裏で動いているセッションの途中経過と PR（#814。`jobs/<jobId>/state.json`）
 │       │   ├── live.rs        # 今動いている Claude のセッション（#625。`sessions/<pid>.json` と生存の照合）
 │       │   ├── rate.rs        # `claude -p "/usage"` のレート制限パース（#117）
 │       │   └── sessions.rs    # 再開できる過去セッションの Claude ぶんの収集（#220。口は agent_sessions.rs）
@@ -159,7 +160,9 @@ pike/
 │   │   ├── AgentSessionsMenu.vue # 「最近のセッション」の行とサブメニュー（起動メニューの 2 か所で共有、#267）
 │   │   ├── LiveSessionMenu.vue  # 今動いているセッションの右クリックメニュー（パネルと詳細のタブで共有、#625）
 │   │   ├── LiveAccountHeading.vue  # セッションの一覧のアカウントの見出し（エージェントと環境をアイコンで、#633）
-│   │   ├── LiveStateMark.vue  # セッションの状態の印（長く動いていないアイドルは雪の結晶、#748）
+│   │   ├── LiveProgress.vue  # セッションが待っているものか途中経過の 1 行（#814）
+│   │   ├── LiveSessionPrs.vue  # セッションが作った PR の番号（#814）
+│   │   ├── LiveStateMark.vue  # セッションの状態の印（対応待ちの PR は PR の形、#814。長く動いていないアイドルは雪の結晶、#748）
 │   │   ├── LiveStatusMarks.vue  # 畳んだアカウント・プロジェクトに並べる状態の印（8 個まで、+N、#748）
 │   │   ├── LiveViewToggle.vue  # セッションの一覧の表示の切り替え（状態ごと／プロジェクトごと、長く動いていないアイドルを隠す、#748）
 │   │   ├── LiveManageButton.vue # 裏のセッションを操作する画面（`claude agents`）を新しいターミナルで開くボタン（#809）

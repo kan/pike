@@ -10,18 +10,23 @@ import {
   liveListHeading,
   liveListKey,
   liveListTitle,
+  liveProgress,
   liveSessionJumpKey,
   liveSessionLabel,
   liveSessionTabKey,
   liveStatusMarks,
   nextLiveIndex,
   panelLiveOrder,
+  prNumber,
   projectForCwd,
+  prTone,
   selectedSections,
+  sessionReview,
   stableLiveOrder,
   withCollapsedKey,
   wslLogoOf,
 } from '../src/lib/liveSessions'
+import type { PrStatus } from '../src/types/issues'
 import type { LiveSession } from '../src/types/liveSession'
 import type { ShellType } from '../src/types/tab'
 
@@ -39,8 +44,43 @@ function session(id: string, status: LiveSession['status'], statusSince: number 
     title: null,
     gitBranch: null,
     attachId: null,
+    job: null,
   }
 }
+
+test('途中経過は、待っているときは待っているもの、ふだんは detail を出す', () => {
+  const job = { detail: 'CI を待っている', prs: [] }
+  const base = session('a', 'idle', 1)
+  assert.equal(liveProgress(base), null)
+  assert.deepEqual(liveProgress({ ...base, job }), { text: 'CI を待っている', waiting: false })
+  assert.deepEqual(liveProgress({ ...base, job, waitingFor: 'Which color?' }), { text: 'Which color?', waiting: true })
+})
+
+test('review の印は、手当ての要る PR を持つアイドルのセッションにだけ付ける', () => {
+  const pr = (over: Partial<PrStatus> = {}): PrStatus => ({
+    state: 'open',
+    draft: false,
+    checks: 'success',
+    review: null,
+    ...over,
+  })
+  const idle = session('a', 'idle', 1)
+  assert.equal(sessionReview(idle, [pr()]), 'review')
+  assert.equal(sessionReview(idle, [pr(), pr({ review: 'changesRequested' })]), 'changes')
+  assert.equal(sessionReview(idle, [pr({ review: 'approved', checks: 'failure' }), pr()]), 'failing')
+  assert.equal(sessionReview(idle, [pr({ review: 'approved' }), pr({ state: 'merged', checks: 'failure' })]), null)
+  assert.equal(sessionReview(idle, [pr({ draft: true }), null]), null)
+  assert.equal(sessionReview(session('b', 'busy', 1), [pr()]), null)
+  assert.equal(sessionReview(session('c', 'waiting', 1), [pr()]), null)
+
+  assert.equal(prTone(null), 'muted')
+  assert.equal(prTone(pr()), 'attention')
+  assert.equal(prTone(pr({ review: 'approved' })), 'ok')
+  assert.equal(prTone(pr({ review: 'approved', checks: 'pending' })), 'attention')
+  assert.equal(prTone(pr({ state: 'merged' })), 'merged')
+  assert.equal(prTone(pr({ state: 'closed' })), 'muted')
+  assert.equal(prNumber('https://github.com/kan/pike/pull/817'), '817')
+})
 
 test('返答待ち・稼働中・アイドルの順に分け、空のグループは出さない', () => {
   const groups = groupLiveSessions([session('a', 'idle', 1), session('b', 'waiting', 2), session('c', 'idle', 3)])

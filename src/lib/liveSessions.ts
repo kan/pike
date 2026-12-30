@@ -4,6 +4,7 @@
  * （`tests/liveSessions.test.ts`）。
  */
 
+import type { PrStatus } from '../types/issues'
 import type { LiveSession, LiveSessionList, LiveStatus } from '../types/liveSession'
 import { installKey, type ShellType, shellToPlatform } from '../types/tab'
 import { type AgentId, agentById } from './agents'
@@ -90,6 +91,51 @@ export function projectForCwd<P extends { root: string; shell: ShellType }>(
 /** 一覧に出す名前。題が無ければ Claude Code の付けた名前、それも無ければディレクトリ名。 */
 export function liveSessionLabel(s: Pick<LiveSession, 'title' | 'name' | 'cwd'>): string {
   return s.title || s.name || basename(stripTrailingSep(s.cwd)) || s.cwd
+}
+
+/**
+ * 行に出す途中経過（#814）。待っているときは待っている内容で、`waiting` が真（色を変える）。
+ */
+export function liveProgress(s: Pick<LiveSession, 'waitingFor' | 'job'>): { text: string; waiting: boolean } | null {
+  if (s.waitingFor) return { text: s.waitingFor, waiting: true }
+  return s.job?.detail ? { text: s.job.detail, waiting: false } : null
+}
+
+/** PR が利用者を待っている理由（#814）。CI の失敗、変更要求、レビュー待ち。 */
+export type PrAttention = 'failing' | 'changes' | 'review'
+
+/**
+ * PR が利用者を待っているか（#814）。**`claude agents` の「Ready for review」に合わせる**: レビューが要るか、
+ * チェックが落ちている open な PR。承認済みは入れない（レビューは済んでいる）。ドラフトも入れない。
+ */
+export function prAttention(pr: PrStatus | null): PrAttention | null {
+  if (!pr || pr.state !== 'open' || pr.draft) return null
+  if (pr.checks === 'failure') return 'failing'
+  if (pr.review === 'changesRequested') return 'changes'
+  return pr.review === 'approved' ? null : 'review'
+}
+
+/** PR の番号の色（#814）。意味は `claude agents` と同じ。状態が読めないものは `muted`。 */
+export type PrTone = 'attention' | 'ok' | 'merged' | 'muted'
+export function prTone(pr: PrStatus | null): PrTone {
+  if (pr?.state === 'merged') return 'merged'
+  if (!pr || pr.state === 'closed' || pr.draft) return 'muted'
+  return prAttention(pr) || pr.checks === 'pending' ? 'attention' : 'ok'
+}
+
+/**
+ * セッションに付ける review の印（#814）。PR のうち、いちばん手当てが要るものの理由。**返答待ちと稼働中には
+ * 付けない**（質問への答えが先で、作業中のセッションは PR をまだ直している途中かもしれない）。
+ */
+export function sessionReview(s: Pick<LiveSession, 'status'>, prs: readonly (PrStatus | null)[]): PrAttention | null {
+  if (s.status !== 'idle') return null
+  const found = prs.map(prAttention)
+  return (['failing', 'changes', 'review'] as const).find((a) => found.includes(a)) ?? null
+}
+
+/** PR の番号（URL の末尾。Rust が形を確かめている）。 */
+export function prNumber(url: string): string {
+  return url.slice(url.lastIndexOf('/') + 1)
 }
 
 /**

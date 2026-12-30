@@ -32,6 +32,14 @@ export type CheckState = 'success' | 'failure' | 'pending'
  */
 export type ReviewState = 'approved' | 'changesRequested'
 
+/** URL で指した PR の状態（#814。Rust の `PrStatus`）。`checks` / `review` は一覧と同じ判定。 */
+export interface PrStatus {
+  state: 'open' | 'merged' | 'closed'
+  draft: boolean
+  checks: CheckState | null
+  review: ReviewState | null
+}
+
 /** 一覧の種類（#413）。PR も同じ `IssueSummary` で運ぶ（Rust の `ListKind`）。 */
 export type IssueKind = 'issue' | 'pr'
 

@@ -6,11 +6,13 @@
 //! 形は `diagnostics` と同じで、**検出したツールを要求時に 1 回だけ走らせて構造化出力を
 //! 正規化する**。常駐もポーリングもしない（外部プロセスの起動を定期実行に混ぜない）。
 
-use crate::cache::ProbeRegistry;
+use crate::cache::{ProbeEntry, ProbeRegistry};
 use crate::service_cli;
 use crate::types::{ShellConfig, first_line, install_key};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::State;
 
 /// **CLI（`gh`）が見つかったシェルをプロセス単位で覚える**（`SearchState.detected` と同じ形）。
@@ -32,6 +34,32 @@ use tauri::State;
 #[derive(Default)]
 pub struct IssuesState {
     clis: ProbeRegistry<String, bool>,
+    /// PR の状態（`issues_pr_statuses`）。鍵はシェルの導入単位と URL。
+    prs: Arc<ProbeRegistry<(String, String), PrAnswer>>,
+}
+
+/// PR の状態を最後に聞いた時刻と、最後に読めた状態。
+#[derive(Default)]
+struct PrAnswer {
+    asked: Option<Instant>,
+    status: Option<PrStatus>,
+}
+
+/// PR の状態を覚える長さ（#814）。一覧は 5 秒ごとに聞きに来るが、`gh` は PR ごとに 1 回起きるので間引く。
+const PR_STATUS_TTL: Duration = Duration::from_secs(60);
+/// マージかクローズが済んだ PR を覚える長さ。ほとんど変わらないが、開き直せるので期限は付ける。
+const PR_CLOSED_TTL: Duration = Duration::from_secs(600);
+/// 同時に起こす `gh` の数の上限。
+const PR_STATUS_PARALLEL: usize = 6;
+
+impl PrAnswer {
+    fn is_fresh(&self) -> bool {
+        let ttl = match &self.status {
+            Some(s) if s.state != PrLifecycle::Open => PR_CLOSED_TTL,
+            _ => PR_STATUS_TTL,
+        };
+        self.asked.is_some_and(|at| at.elapsed() < ttl)
+    }
 }
 
 /// issue / PR を扱うサービス（#541。フロントのサービスの表の `issues` と同じ綴り）。
@@ -291,6 +319,49 @@ fn parse_gh_target(url: &str) -> Option<(&str, ListKind)> {
     (parts.len() == 3 && parts.iter().all(safe)).then_some((repo_url, kind))
 }
 
+/// PR の URL か（[`parse_gh_target`] を通る形）。
+pub(crate) fn is_pr_url(url: &str) -> bool {
+    matches!(parse_gh_target(url), Some((_, ListKind::Pr)))
+}
+
+/// PR が開いているか（#814）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "lowercase", deserialize = "UPPERCASE"))]
+pub enum PrLifecycle {
+    Open,
+    Merged,
+    Closed,
+}
+
+/// URL で指した PR 1 件の状態（#814。エージェントのセッションが作った PR に印を付ける）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrStatus {
+    pub state: PrLifecycle,
+    pub draft: bool,
+    pub checks: Option<CheckState>,
+    pub review: Option<ReviewState>,
+}
+
+/// `gh pr view` の出力。
+#[derive(Deserialize)]
+struct GhPrStatus {
+    state: PrLifecycle,
+    #[serde(flatten)]
+    pr: GhPrFields,
+}
+
+impl From<GhPrStatus> for PrStatus {
+    fn from(g: GhPrStatus) -> Self {
+        PrStatus {
+            state: g.state,
+            draft: g.pr.is_draft,
+            checks: g.pr.checks(),
+            review: g.pr.review(),
+        }
+    }
+}
+
 /// `gh repo view` が返す、リポジトリで許可されているマージの方式。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -328,8 +399,7 @@ impl ListKind {
             ),
             ListKind::Pr => format!(
                 "gh pr list --state open --limit {limit} \
-                 --json number,title,url,author,updatedAt,labels,isDraft,statusCheckRollup,\
-                 reviewDecision,reviews"
+                 --json number,title,url,author,updatedAt,labels,{GH_PR_FIELDS}"
             ),
         }
     }
@@ -426,6 +496,17 @@ struct GhIssue {
     labels: Vec<IssueLabel>,
     #[serde(default)]
     parent: Option<GhParent>,
+    #[serde(flatten)]
+    pr: GhPrFields,
+}
+
+/// [`GhPrFields`] を埋めるために `--json` で要求する項目。
+const GH_PR_FIELDS: &str = "isDraft,statusCheckRollup,reviewDecision,reviews";
+
+/// PR だけが持つ項目。一覧（`gh pr list`）と 1 件（`gh pr view`、#814）が共有する。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GhPrFields {
     #[serde(default)]
     is_draft: bool,
     /// PR のチェック（#413）。issue では要求しないので来ない。`null` でも落とさないよう
@@ -445,6 +526,19 @@ struct GhIssue {
     /// 大きさと取得時間は `latestReviews` とほぼ同じだった（50 件で約 186KB、約 3.8 秒）。
     #[serde(default)]
     reviews: Option<Vec<GhReview>>,
+}
+
+impl GhPrFields {
+    fn checks(&self) -> Option<CheckState> {
+        summarize_checks(self.status_check_rollup.as_deref().unwrap_or_default())
+    }
+
+    fn review(&self) -> Option<ReviewState> {
+        summarize_review(
+            self.review_decision.as_deref(),
+            self.reviews.as_deref().unwrap_or_default(),
+        )
+    }
 }
 
 /// `reviews` の 1 件。状態は `APPROVED` / `CHANGES_REQUESTED` / `COMMENTED` / `DISMISSED` /
@@ -581,12 +675,9 @@ impl From<GhIssue> for IssueSummary {
             updated_at: g.updated_at,
             labels: g.labels,
             parent: g.parent.map(|p| p.number),
-            draft: g.is_draft,
-            checks: summarize_checks(g.status_check_rollup.as_deref().unwrap_or_default()),
-            review: summarize_review(
-                g.review_decision.as_deref(),
-                g.reviews.as_deref().unwrap_or_default(),
-            ),
+            draft: g.pr.is_draft,
+            checks: g.pr.checks(),
+            review: g.pr.review(),
         }
     }
 }
@@ -770,6 +861,72 @@ fn stdout_of(
         return Err(failure(forge, line, code, &stdout, &stderr));
     }
     Ok(stdout)
+}
+
+/// URL で指した PR の状態をまとめて返す（#814）。並びは `urls` と同じ。
+///
+/// **読めない PR は `None`**（`gh` が無い、権限が無い、オフライン）。呼ぶ側はリンクだけを出す。
+/// 一度読めたあとの失敗では、最後に読めた状態を返す。失敗も [`PR_STATUS_TTL`] のあいだ覚える
+/// （覚えないと、`gh` の無い環境で 5 秒ごとに起動を試みる）。
+///
+/// `shell` はセッションの環境のもの。リポジトリは URL が決めるので、走らせる場所はどこでもよい
+/// （セッションの `cwd` は消えていることがある）。
+#[tauri::command]
+pub async fn issues_pr_statuses(
+    shell: ShellConfig,
+    urls: Vec<String>,
+    state: State<'_, IssuesState>,
+) -> Result<Vec<Option<PrStatus>>, String> {
+    let prs = state.prs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (shell, install) = (&shell, install_key(&shell));
+        let entries: Vec<_> = urls
+            .iter()
+            // URL はシェルの行に埋まるので、形を確かめたものだけを聞く。
+            .map(|url| is_pr_url(url).then(|| prs.entry((install.clone(), url.clone()))))
+            .collect();
+        // ふつうは全部覚えているので、スレッドを立てるのは期限の切れたものだけ。
+        let stale: Vec<_> = urls
+            .iter()
+            .zip(&entries)
+            .filter_map(|(url, entry)| Some((url, entry.as_ref()?)))
+            .filter(|(_, entry)| !entry.answer().is_fresh())
+            .collect();
+        for chunk in stale.chunks(PR_STATUS_PARALLEL) {
+            std::thread::scope(|s| {
+                for (url, entry) in chunk {
+                    s.spawn(move || ask_pr_status(shell, url, entry));
+                }
+            });
+        }
+        entries
+            .iter()
+            .map(|entry| entry.as_ref()?.answer().status.clone())
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// PR 1 件の状態を `gh` に聞いて `entry` に入れる。
+fn ask_pr_status(shell: &ShellConfig, url: &str, entry: &ProbeEntry<PrAnswer>) {
+    let _probing = entry.probing();
+    // 待っているあいだに、先客が答えを入れている。
+    if entry.answer().is_fresh() {
+        return;
+    }
+    let root = if shell.is_posix() {
+        "/".to_owned()
+    } else {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    };
+    let line = format!("gh pr view {url} --json state,{GH_PR_FIELDS}");
+    let found = run_cli_json::<GhPrStatus>(Forge::Github, shell, &root, &line);
+    let mut answer = entry.answer();
+    answer.asked = Some(Instant::now());
+    if let Ok(status) = found {
+        answer.status = Some(status.into());
+    }
 }
 
 fn invalid_target(url: &str) -> String {
@@ -1150,6 +1307,34 @@ mod tests {
             "gh repo view https://github.com/kan/pike \
              --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
         );
+    }
+
+    /// URL で指した PR の状態（#814）。チェックとレビューの判定は一覧と同じ関数。
+    #[test]
+    fn reads_pull_request_status() {
+        let read = |json: &str| PrStatus::from(serde_json::from_str::<GhPrStatus>(json).unwrap());
+        assert_eq!(
+            read(
+                r#"{"isDraft":false,"reviewDecision":"","reviews":[],"state":"OPEN",
+                    "statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}"#
+            ),
+            PrStatus {
+                state: PrLifecycle::Open,
+                draft: false,
+                checks: Some(CheckState::Failure),
+                review: None,
+            }
+        );
+        let merged = read(r#"{"isDraft":false,"state":"MERGED"}"#);
+        assert_eq!(merged.state, PrLifecycle::Merged);
+        assert_eq!(serde_json::to_value(&merged).unwrap()["state"], "merged");
+    }
+
+    #[test]
+    fn accepts_only_pull_request_urls() {
+        assert!(is_pr_url("https://github.com/kan/pike/pull/817"));
+        assert!(!is_pr_url("https://github.com/kan/pike/issues/814"));
+        assert!(!is_pr_url("https://github.com/kan/pike/pull/8;whoami"));
     }
 
     #[test]
