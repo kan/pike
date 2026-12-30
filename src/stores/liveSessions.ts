@@ -5,6 +5,7 @@ import { confirmDialog } from '../composables/useConfirmDialog'
 import { useFocusPolling } from '../composables/useFocusPolling'
 import { t } from '../i18n'
 import { type AgentId, agentById } from '../lib/agents'
+import { parseForge } from '../lib/forge'
 import {
   asKeyList,
   asLiveViewMode,
@@ -27,8 +28,10 @@ import {
   liveSessionLabel,
   liveSessionTabKey,
   nextLiveIndex,
+  type PrAttention,
   panelLiveOrder,
   projectForCwd,
+  sessionReview,
   stableLiveOrder,
   withCollapsedKey,
 } from '../lib/liveSessions'
@@ -42,11 +45,13 @@ import {
   agentLiveSessions,
   focusProjectWindow,
   gitWorktreeList,
+  issuesPrStatuses,
   projectWindowList,
   revealAttachedTerminal,
   windowRestore,
 } from '../lib/tauri'
 import type { GitWorktree } from '../types/git'
+import type { PrStatus } from '../types/issues'
 import type { LiveSession, LiveSessionList, LiveStatus } from '../types/liveSession'
 import type { ProjectConfig } from '../types/project'
 import { type ShellType, shellToPlatform, type TabOwner, type TerminalTab, withEnv } from '../types/tab'
@@ -305,6 +310,67 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     return project ? `${project.id}\n${projectStore.activeRoot}` : null
   })
 
+  /**
+   * セッションが作った PR の状態（#814）。環境（`livePlaceKey`）→ URL の順に引く。読めないもの（`gh` が
+   * 無いなど）は null で、番号のリンクだけを出す。
+   */
+  const prStatuses = ref(new Map<string, Map<string, PrStatus | null>>())
+  const prStatus = (row: Pick<LiveSessionRow, 'shell'>, url: string): PrStatus | null =>
+    prStatuses.value.get(livePlaceKey(row.shell))?.get(url) ?? null
+  /** セッションに付ける review の印（`sessionReview`）。 */
+  const reviewOf = (row: LiveSessionRow): PrAttention | null =>
+    sessionReview(
+      row,
+      (row.job?.prs ?? []).map((url) => prStatus(row, url)),
+    )
+
+  /**
+   * 状態を聞いてよい PR か。**GitHub と分かっているホスト（github.com と、設定で対応付けたもの）だけ**にする。
+   * URL はセッションの記録から来るので、知らないホストへ `gh` を走らせると、押してもいないのに外へ通信し、
+   * `GH_ENTERPRISE_TOKEN` があればそのホストへトークンを送る。
+   */
+  const canAskPr = (url: string) => parseForge(url)?.issues === 'github'
+  /** PR の状態をまだ聞いていないセッション（review の印が付くかが決まっていない）。 */
+  const isPrUnknown = (row: LiveSessionRow) => {
+    const known = prStatuses.value.get(livePlaceKey(row.shell))
+    return (row.job?.prs ?? []).some((url) => canAskPr(url) && !known?.has(url))
+  }
+
+  const prsLoading = new Set<string>()
+  /**
+   * PR の状態を取り直す。**一覧を見ているあいだだけ、一覧を取り直すたびに呼ぶ。** 間引くのは Rust の側で
+   * （`issues_pr_statuses` が 60 秒覚える）、ウィンドウを何枚開いても `gh` は PR ごとに 1 回で済む。
+   * 環境ごとに分けて待つ（冷えた WSL の答えに、Windows のぶんまで待たせない）。
+   */
+  function refreshPrs() {
+    const byPlace = new Map<string, { shell: ShellType; urls: Set<string> }>()
+    for (const { shell, sessions } of lists.value) {
+      const place = livePlaceKey(shell)
+      const hit = byPlace.get(place) ?? { shell, urls: new Set() }
+      byPlace.set(place, hit)
+      for (const url of sessions.flatMap((s) => s.job?.prs ?? []).filter(canAskPr)) hit.urls.add(url)
+    }
+    for (const [place, { shell, urls }] of byPlace) {
+      if (urls.size > 0) void refreshPlacePrs(place, shell, [...urls])
+    }
+  }
+
+  async function refreshPlacePrs(place: string, shell: ShellType, urls: string[]) {
+    if (prsLoading.has(place)) return
+    prsLoading.add(place)
+    try {
+      const statuses = await issuesPrStatuses(shell, urls)
+      const found = new Map(urls.map((url, i) => [url, statuses[i] ?? null]))
+      // ほぼ毎回同じ答えなので、変わったときだけ差し替える（一覧の並べ替えと描画をやり直させない）。
+      const known = prStatuses.value.get(place) ?? []
+      if (JSON.stringify([...found]) !== JSON.stringify([...known])) prStatuses.value.set(place, found)
+    } catch {
+      // Rust は読めない PR を null で返すので、ここへ来るのは IPC の失敗だけ。前の状態を残す。
+    } finally {
+      prsLoading.delete(place)
+    }
+  }
+
   async function refresh() {
     const project = projectStore.currentProject
     const key = scope.value
@@ -321,6 +387,7 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
       }
       loadedFor.value = key
       checkedAt.value = Date.now()
+      if (viewing.value) refreshPrs()
     } catch {
       // Rust は失敗を空の一覧で返すので、ここへ来るのは IPC そのものの失敗だけ。前の一覧を残す。
     } finally {
@@ -491,12 +558,14 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
    */
   /**
    * 長く動いていないセッションか（#748。`isStaleLiveSession`）。設定で止められる。**取り直すたびに判定し直させる**
-   * （`checkedAt` を読む。`since` と同じ理由）。
+   * （`checkedAt` を読む。`since` と同じ理由）。review の印が付くもの（#814）は入れない（利用者を待っているので、
+   * 薄くしたり隠したりしない）。PR の状態をまだ聞いていないものも、印が付くかもしれないので入れない。
    */
   const staleKeys = computed(() => {
     if (!settings.liveSessionsDimStale) return new Set<string>()
     const now = checkedAt.value || Date.now()
-    return new Set(rows.value.filter((r) => isStaleLiveSession(r, now)).map(liveRowKey))
+    const stale = rows.value.filter((r) => isStaleLiveSession(r, now) && !reviewOf(r) && !isPrUnknown(r))
+    return new Set(stale.map(liveRowKey))
   })
   const isStale = (row: LiveSessionRow) => staleKeys.value.has(liveRowKey(row))
   const isHiddenStale = (row: LiveSessionRow) => hideStaleIdle.value && row.status === 'idle' && isStale(row)
@@ -993,6 +1062,8 @@ export const useLiveSessionsStore = defineStore('liveSessions', () => {
     checkedAt,
     since,
     isStale,
+    prStatus,
+    reviewOf,
     sectionEntries,
     viewMode,
     setViewMode,

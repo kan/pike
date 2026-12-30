@@ -9,7 +9,13 @@ import { ChevronDown, ChevronRight, ExternalLink, Folder, Plus } from 'lucide-vu
 import { computed, nextTick, useTemplateRef } from 'vue'
 import { useI18n } from '../../i18n'
 import { LIVE_STATUS_ICONS } from '../../lib/liveSessionIcons'
-import { liveSessionJumpKey, liveSessionLabel, liveStatusKey, panelLiveOrder } from '../../lib/liveSessions'
+import {
+  liveProgress,
+  liveSessionJumpKey,
+  liveSessionLabel,
+  liveStatusKey,
+  panelLiveOrder,
+} from '../../lib/liveSessions'
 import { basename, stripTrailingSep } from '../../lib/paths'
 import { type LiveSessionRow, useLiveSessionsStore } from '../../stores/liveSessions'
 import { useProjectStore } from '../../stores/project'
@@ -19,8 +25,10 @@ import LiveAccountHeading from '../LiveAccountHeading.vue'
 // biome-ignore lint/style/useImportType: template の <LiveLaunchMenu> で使う（biome は template を読まない）
 import LiveLaunchMenu from '../LiveLaunchMenu.vue'
 import LiveManageButton from '../LiveManageButton.vue'
+import LiveProgress from '../LiveProgress.vue'
 // biome-ignore lint/style/useImportType: template の <LiveSessionMenu> で使う（biome は template を読まない）
 import LiveSessionMenu from '../LiveSessionMenu.vue'
+import LiveSessionPrs from '../LiveSessionPrs.vue'
 import LiveStateMark from '../LiveStateMark.vue'
 import LiveStatusMarks from '../LiveStatusMarks.vue'
 import LiveViewToggle from '../LiveViewToggle.vue'
@@ -58,11 +66,14 @@ function meta(row: LiveSessionRow, inFolder: boolean): string {
 }
 
 function tooltip(row: LiveSessionRow): string {
+  const progress = liveProgress(row)
+  const review = store.reviewOf(row)
   return [
     liveSessionLabel(row),
     row.name,
     row.cwd,
-    row.waitingFor && t('liveSessions.waitingFor', { reason: row.waitingFor }),
+    progress && (progress.waiting ? t('liveSessions.waitingFor', { reason: progress.text }) : progress.text),
+    review && t(`liveSessions.review.${review}`),
     store.isStale(row) && t('liveSessions.stale'),
     t(liveSessionJumpKey(row)),
   ]
@@ -168,7 +179,7 @@ function tooltip(row: LiveSessionRow): string {
               @click="store.jump(entry.row)"
               @contextmenu="menu?.open($event, entry.row)"
             >
-              <LiveStateMark class="row-state" :status="entry.row.status" :stale="entry.stale" />
+              <LiveStateMark class="row-state" :row="entry.row" />
               <div class="session-text">
                 <div class="session-title">{{ liveSessionLabel(entry.row) }}</div>
                 <div class="session-meta">
@@ -178,8 +189,9 @@ function tooltip(row: LiveSessionRow): string {
                     <ColorDot :color="entry.row.project.color" />
                   </template>
                   <span class="meta-text">{{ meta(entry.row, entry.inFolder) }}</span>
+                  <LiveSessionPrs class="meta-prs" :row="entry.row" :max="2" />
                 </div>
-                <div v-if="entry.row.waitingFor" class="session-wait">{{ entry.row.waitingFor }}</div>
+                <LiveProgress :row="entry.row" />
               </div>
               <!--
                 このウィンドウのターミナルで動いているもの。押すとそのタブへ移る（行と同じ）。
@@ -439,8 +451,7 @@ function tooltip(row: LiveSessionRow): string {
 }
 
 .session-title,
-.meta-text,
-.session-wait {
+.meta-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -462,14 +473,14 @@ function tooltip(row: LiveSessionRow): string {
   font-size: 11px;
 }
 
-.session-meta,
-.session-wait {
+.session-meta {
   font-size: 11px;
   color: var(--text-secondary);
 }
 
-.session-wait {
-  color: var(--success);
+/* PR の番号は右端に寄せる（`claude agents` と同じ位置）。省略するのは左の文字のほう。 */
+.meta-prs {
+  margin-left: auto;
 }
 
 /* 印の形は `TerminalPeekMark.vue`。ここは行の中の位置だけ。 */

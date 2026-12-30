@@ -71,7 +71,8 @@ const ACCOUNTS_TTL: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LiveStatus {
-    /// 許可の確認や質問への答えを待っている（Claude Code の `waiting`）。
+    /// 許可の確認や質問への答えを待っている（Claude Code の `waiting`。裏のセッションでは、本文で質問して
+    /// 止まったものも入れる。`claude_usage/live.rs` の `waiting_on`）。
     Waiting,
     /// ターンが動いている（`busy`）。
     Busy,
@@ -107,6 +108,8 @@ pub struct LiveSession {
     pub git_branch: Option<String>,
     /// バックグラウンドのセッション（`claude --bg`）なら、画面をつなぐときに渡す id（#809）。
     pub attach_id: Option<String>,
+    /// バックグラウンドのセッションの途中経過と PR（#814）。
+    pub job: Option<crate::claude_usage::job::JobProgress>,
 }
 
 /// 1 つのアカウントの一覧。

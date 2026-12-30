@@ -209,7 +209,7 @@ fn named_entity<'a>(body: &'a str, table: &[(&str, char)]) -> Option<(char, &'a 
 /// text has to be one line, so runs of whitespace collapse to a single space.
 ///
 /// **一行であることはこちらの保証**。フロント側で畳み直さずに済むよう、ここで済ませる。
-fn collapse_whitespace(s: &str) -> String {
+pub(crate) fn collapse_whitespace(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for word in s.split_whitespace() {
         if !out.is_empty() {

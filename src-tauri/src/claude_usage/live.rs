@@ -102,6 +102,23 @@ fn status_of(raw: &str) -> LiveStatus {
     }
 }
 
+/// 裏のセッションの質問（`JobProgress::needs`）を、状態と待っているものに混ぜる（#814）。
+///
+/// - 本文で質問して止まったセッションは `status` が `idle` のままなので、返答待ちにする
+/// - 質問の文は、Claude Code の決まり文句（`waitingFor`。`input needed` など）より先に使う
+/// - **応答を作っているあいだ（`busy`）は使わない**（答えた直後は、前の質問が `state.json` に残っている）。
+///   `shell`（ターンは終わり、裏でコマンドだけが動いている）では使う
+fn waiting_on(
+    raw: &str,
+    waiting_for: Option<String>,
+    needs: Option<String>,
+) -> (LiveStatus, Option<String>) {
+    match needs {
+        Some(needs) if raw != "busy" => (LiveStatus::Waiting, Some(needs)),
+        _ => (status_of(raw), waiting_for),
+    }
+}
+
 /// その設定ディレクトリで動いているセッション。`shell` は**その記録を書いた環境**のシェル
 /// （生存の照合と WSL の `/proc` の場所がこれで決まる）。
 pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
@@ -110,18 +127,23 @@ pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
         .into_iter()
         // `status` を持たないのは古い版の記録（手元の実測）。一覧には出さない。
         .filter_map(|r| {
-            let status = status_of(r.status.as_deref()?);
             let attach_id = r.attach_id();
+            let raw_status = r.status?;
             let session_id = r.session_id?;
             validate_slug(&session_id, "session id").ok()?;
             let (title, git_branch) = transcript_title(&projects, &r.cwd, &session_id)
                 .map_or((None, None), |(t, b)| (Some(t), b));
+            let mut job = attach_id
+                .as_deref()
+                .map(|id| super::job::progress(claude_dir, id));
+            let needs = job.as_mut().and_then(|j| j.needs.take());
+            let (status, waiting_for) = waiting_on(&raw_status, r.waiting_for, needs);
             Some(LiveSession {
                 pid: Some(r.pid),
                 cwd: r.cwd,
                 name: r.name,
                 status,
-                waiting_for: r.waiting_for,
+                waiting_for,
                 started_at: r.started_at,
                 status_since: r.status_updated_at.or(r.updated_at),
                 version: r.version,
@@ -129,6 +151,7 @@ pub(crate) fn list(shell: &ShellConfig, claude_dir: &Path) -> Vec<LiveSession> {
                 git_branch,
                 session_id,
                 attach_id,
+                job,
             })
         })
         .collect()
@@ -502,7 +525,7 @@ fn is_process_alive(pid: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveStatus, SessionRecord, proc_start_time, status_of};
+    use super::{LiveStatus, SessionRecord, proc_start_time, status_of, waiting_on};
 
     #[test]
     fn reads_the_start_time_after_the_command_name() {
@@ -511,6 +534,21 @@ mod tests {
             "1198953 (claude (x) y) S 2372 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 2372690 9";
         assert_eq!(proc_start_time(stat), Some("2372690"));
         assert_eq!(proc_start_time("garbage"), None);
+    }
+
+    #[test]
+    fn a_question_makes_an_idle_background_session_wait() {
+        use LiveStatus::*;
+        let ask = || Some("Which one?".to_owned());
+        let canned = || Some("input needed".to_owned());
+        assert_eq!(waiting_on("idle", None, ask()), (Waiting, ask()));
+        assert_eq!(waiting_on("waiting", canned(), ask()), (Waiting, ask()));
+        // 裏でコマンドを動かしたまま質問した。
+        assert_eq!(waiting_on("shell", None, ask()), (Waiting, ask()));
+        // 答えて動き出したあとの、前の質問。
+        assert_eq!(waiting_on("busy", None, ask()), (Busy, None));
+        assert_eq!(waiting_on("waiting", canned(), None), (Waiting, canned()));
+        assert_eq!(waiting_on("idle", None, None), (Idle, None));
     }
 
     #[test]

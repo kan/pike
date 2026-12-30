@@ -27,8 +27,10 @@ import LiveAccountHeading from '../LiveAccountHeading.vue'
 // biome-ignore lint/style/useImportType: template の <LiveLaunchMenu> で使う（biome は template を読まない）
 import LiveLaunchMenu from '../LiveLaunchMenu.vue'
 import LiveManageButton from '../LiveManageButton.vue'
+import LiveProgress from '../LiveProgress.vue'
 // biome-ignore lint/style/useImportType: template の <LiveSessionMenu> で使う（biome は template を読まない）
 import LiveSessionMenu from '../LiveSessionMenu.vue'
+import LiveSessionPrs from '../LiveSessionPrs.vue'
 import LiveStateMark from '../LiveStateMark.vue'
 import LiveStatusMarks from '../LiveStatusMarks.vue'
 import LiveViewToggle from '../LiveViewToggle.vue'
@@ -230,7 +232,7 @@ function startedLabel(ms: number | null): string | null {
             @contextmenu="menu?.open($event, entry.row)"
           >
             <div class="col-handle">
-              <LiveStateMark class="row-state" :status="entry.row.status" :stale="entry.stale" />
+              <LiveStateMark class="row-state" :row="entry.row" />
               <div class="handle-text selectable">
                 <div class="handle mono" :title="entry.row.sessionId">{{ handle(entry.row) }}</div>
                 <div class="sub mono">{{ subline(entry.row) }}</div>
@@ -251,9 +253,7 @@ function startedLabel(ms: number | null): string | null {
                 />
                 <span v-if="entry.row.title">{{ entry.row.title }}</span>
               </div>
-              <div v-if="entry.row.waitingFor" class="sub wait">
-                {{ t('liveSessions.waitingFor', { reason: entry.row.waitingFor }) }}
-              </div>
+              <LiveProgress :row="entry.row" full />
               <div class="sub mono">{{ entry.row.cwd }}</div>
             </div>
             <div class="col-place selectable">
@@ -266,6 +266,7 @@ function startedLabel(ms: number | null): string | null {
                 <span>{{ entry.row.project?.name ?? t('liveSessions.unregistered') }}</span>
               </div>
               <div v-if="entry.row.gitBranch" class="sub branch">{{ entry.row.gitBranch }}</div>
+              <LiveSessionPrs :row="entry.row" :max="4" />
             </div>
             <div class="col-time">
               <div>{{ store.since(entry.row.statusSince) ?? '—' }}</div>
@@ -605,10 +606,6 @@ function startedLabel(ms: number | null): string | null {
   font-size: 11.5px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
-}
-
-.sub.wait {
-  color: var(--success);
 }
 
 .sub.branch {

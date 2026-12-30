@@ -138,6 +138,7 @@ fn session_of(
         title,
         git_branch: head.git_branch,
         attach_id: None,
+        job: None,
     }
 }
 
