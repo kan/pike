@@ -1,0 +1,9 @@
+{
+  "name": "cheerio",
+  "version": "1.2.0",
+  "description": "Pike の E2E 用の、中身の無い cheerio（理由は index.js）",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": "./index.js"
+}
